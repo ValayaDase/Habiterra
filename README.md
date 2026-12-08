@@ -2,6 +2,8 @@
 
 HABITERRA is a campus productivity application for students. It combines task planning, focused study sessions, learning review, progress analytics, and a persistent reward world in one application.
 
+live link: https://habiterra-platform.vercel.app/
+
 ## Problem
 
 Students often manage assignments, study time, learning review, and personal routines across separate tools. It can be difficult to choose a useful next task, sustain a study routine, and understand whether planned work matches the time actually available.
