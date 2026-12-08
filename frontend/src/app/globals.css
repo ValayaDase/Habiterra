@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+:root {
+  --cream: #F7F1E8;
+  --off-white: #FFFDF9;
+  --light-brown: #D6BFA5;
+  --forest: #244B3C;
+  --deep-green: #19392E;
+  --sage: #A8B9A0;
+  --soft-pink: #EBC8C8;
+  --blush-pink: #F3DEDC;
+  --deep-brown: #594536;
+  --muted-brown: #907B67;
+}
+
+@theme inline {
+  --color-cream: #F7F1E8;
+  --color-offwhite: #FFFDF9;
+  --color-lightbrown: #D6BFA5;
+  --color-forest: #244B3C;
+  --color-deepgreen: #19392E;
+  --color-sage: #A8B9A0;
+  --color-softpink: #EBC8C8;
+  --color-blush: #F3DEDC;
+  --color-deepbrown: #594536;
+  --color-mutedbrown: #907B67;
+
+  --color-background: #F7F1E8;
+  --color-foreground: #594536;
+
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), Georgia, serif;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #F7F1E8;
+  color: #594536;
+}
+
+body {
+  background-color: #F7F1E8;
+  color: #594536;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+.habiterra-card {
+  background-color: #FFFDF9;
+  border: 1px solid rgba(214, 191, 165, 0.45);
+  border-radius: 22px;
+  box-shadow: 0 8px 30px -12px rgba(89, 69, 54, 0.08);
+}
+
+.habiterra-panel {
+  background-color: #FFFDF9;
+  border: 1px solid rgba(214, 191, 165, 0.5);
+  border-radius: 28px;
+  box-shadow: 0 12px 36px -14px rgba(89, 69, 54, 0.1);
+}
+
+/* Custom subtle warm scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F7F1E8;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D6BFA5;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #907B67;
+}
