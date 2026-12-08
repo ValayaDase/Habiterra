@@ -95,10 +95,78 @@ export const createTaskSchema = z.object({
     .optional()
     .default('none'),
   isProjectMilestone: z.boolean().optional().default(false),
+  dependsOnTaskId: z.string().optional().nullable(),
+  userPriorityOverride: z.boolean().optional().default(false),
+  actualMinutes: z.number().int().min(1).max(600).optional(),
 });
 
 export const updateTaskSchema = createTaskSchema.partial().extend({
   status: z.enum(['pending', 'completed', 'missed']).optional(),
+  scheduledStart: z.string().nullable().optional(),
+  scheduledEnd: z.string().nullable().optional(),
+});
+
+export const approveSubtasksSchema = z.object({
+  subtasks: z
+    .array(
+      z.object({
+        title: z.string().trim().min(2).max(160),
+        category: z.enum([
+          'Academics',
+          'DSA',
+          'Development',
+          'Aptitude',
+          'Projects',
+          'Personal',
+        ]),
+        estimatedMinutes: z.number().int().min(5).max(240),
+        priority: z.enum(['low', 'medium', 'high']).default('medium'),
+      })
+    )
+    .min(1)
+    .max(8),
+});
+
+export const applyScheduleSchema = z.object({
+  blocks: z
+    .array(
+      z.object({
+        taskId: z.string().min(1),
+        scheduledStart: z.string().min(1),
+        scheduledEnd: z.string().min(1),
+      })
+    )
+    .min(1)
+    .max(20),
+});
+
+export const dailyCheckInSchema = z.object({
+  energyLevel: z.number().int().min(1).max(5),
+  sleepHours: z.number().min(0).max(16),
+  stressLevel: z.number().int().min(1).max(5),
+  workloadLevel: z.number().int().min(1).max(5),
+  checkInNote: z.string().trim().max(400).optional().default(''),
+});
+
+export const createLearningTopicSchema = z.object({
+  subject: z.string().trim().min(1).max(80),
+  topic: z.string().trim().min(2).max(140),
+  notes: z.string().trim().max(2000).optional().default(''),
+});
+
+export const createFlashcardSchema = z.object({
+  front: z.string().trim().min(2).max(300),
+  back: z.string().trim().min(1).max(1000),
+});
+
+export const reviewFlashcardSchema = z.object({
+  quality: z.number().int().min(0).max(5),
+});
+
+export const recordQuizSchema = z.object({
+  quizType: z.enum(['immediate', 'delayed']),
+  totalQuestions: z.number().int().min(1).max(100),
+  correctCount: z.number().int().min(0).max(100),
 });
 
 export const startFocusSchema = z.object({

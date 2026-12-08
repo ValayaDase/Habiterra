@@ -3,9 +3,13 @@ import type {
   AchievementEntry,
   ConsistencyLogEntry,
   FocusSessionItem,
+  IntelligenceInsightEntry,
   InventoryItemEntry,
+  LearningTopicEntry,
   MarketplaceCatalogItem,
+  ProposedScheduleBlock,
   RecoveryMissionEntry,
+  SubtaskSuggestion,
   TaskCategory,
   TaskItem,
   TaskPriority,
@@ -181,6 +185,8 @@ export const tasksApi = {
     isRecurring?: boolean;
     recurrencePattern?: 'none' | 'daily' | 'weekdays' | 'weekly';
     isProjectMilestone?: boolean;
+    dependsOnTaskId?: string | null;
+    userPriorityOverride?: boolean;
   }) => {
     const { data } = await apiClient.post<{ success: boolean; task: TaskItem }>('/tasks', payload);
     return data.task;
@@ -205,6 +211,51 @@ export const tasksApi = {
       walletBalance: number;
       world?: WorldData;
     }>(`/tasks/${id}/complete`);
+    return data;
+  },
+  postpone: async (id: string, days = 1) => {
+    const { data } = await apiClient.post<{ success: boolean; task: TaskItem; message: string }>(
+      `/tasks/${id}/postpone`,
+      { days }
+    );
+    return data;
+  },
+  decompose: async (id: string) => {
+    const { data } = await apiClient.post<{
+      success: boolean;
+      parentTaskId: string;
+      parentTitle: string;
+      subtasks: SubtaskSuggestion[];
+      source: 'gemini' | 'deterministic';
+    }>(`/tasks/${id}/decompose`);
+    return data;
+  },
+  approveSubtasks: async (id: string, subtasks: SubtaskSuggestion[]) => {
+    const { data } = await apiClient.post<{
+      success: boolean;
+      subtasks: TaskItem[];
+      message: string;
+    }>(`/tasks/${id}/subtasks/approve`, { subtasks });
+    return data;
+  },
+  proposeSchedule: async (targetDate?: string) => {
+    const { data } = await apiClient.post<{
+      success: boolean;
+      blocks: ProposedScheduleBlock[];
+      unscheduled: Array<{ taskId: string; title: string; reason: string }>;
+      totalScheduledMinutes: number;
+      availableBudgetMinutes: number;
+    }>('/tasks/schedule/propose', { targetDate });
+    return data;
+  },
+  applySchedule: async (
+    blocks: Array<{ taskId: string; scheduledStart: string; scheduledEnd: string }>
+  ) => {
+    const { data } = await apiClient.post<{
+      success: boolean;
+      updatedCount: number;
+      message: string;
+    }>('/tasks/schedule/apply', { blocks });
     return data;
   },
 };
@@ -375,9 +426,36 @@ export const consistencyApi = {
       score: number;
       energy: number;
       streakDays: number;
+      lifetimeProductiveDays: number;
+      claimedMilestones: number[];
+      milestoneHistory: Array<{
+        days: number;
+        rewardSlug: string;
+        rewardName: string;
+        unlockedAt: string;
+      }>;
+      milestones: Array<{
+        days: number;
+        slug: string;
+        name: string;
+        badge: string;
+        unlocked: boolean;
+        progressPercent: number;
+      }>;
       missedDaysCount: number;
       islandHealth: WorldData['islandHealth'];
       recoveryModeActive: boolean;
+      todayCheckIn: ConsistencyLogEntry & {
+        energyLevel?: number;
+        sleepHours?: number;
+        stressLevel?: number;
+        workloadLevel?: number;
+        checkInNote?: string;
+      } | null;
+      checkInGuidance: {
+        suggestedMode: 'rest' | 'light' | 'balanced' | 'deep';
+        recommendations: string[];
+      } | null;
       weeklySummary: {
         tasksCompleted: number;
         tasksMissed: number;
@@ -388,6 +466,20 @@ export const consistencyApi = {
       history: ConsistencyLogEntry[];
       disclaimer: string;
     }>('/consistency');
+    return data;
+  },
+  submitCheckIn: async (payload: {
+    energyLevel: number;
+    sleepHours: number;
+    stressLevel: number;
+    workloadLevel: number;
+    checkInNote?: string;
+  }) => {
+    const { data } = await apiClient.post<{
+      success: boolean;
+      message: string;
+      guidance: { suggestedMode: string; recommendations: string[] };
+    }>('/consistency/check-in', payload);
     return data;
   },
   simulateMiss: async (days = 3) => {
@@ -487,6 +579,90 @@ export const analyticsApi = {
       }>;
     }>('/analytics/categories');
     return data.categories;
+  },
+  getIntelligence: async () => {
+    const { data } = await apiClient.get<{
+      success: boolean;
+      metrics: {
+        completionRate: number;
+        postponementRate: number;
+        avgCompletionDelayHours: number | null;
+        avgFocusMinutes: number;
+        totalInterruptions: number;
+        workloadRatio: number;
+        availableMinutes: number;
+        todayPendingMinutes: number;
+        immediateRetentionAvg: number | null;
+        delayedRetentionAvg: number | null;
+        dueFlashcardsCount: number;
+        durationCalibrationSlope: number;
+      };
+      timeSlots: Array<{ key: string; label: string; tasks: number; focusMin: number; score: number }>;
+      trends: Array<{ dateKey: string; rawScore: number; sma7: number; ema: number }>;
+      behavioralClusters: {
+        clusterCount: number;
+        centroids: number[][];
+        anomalyDays: string[];
+      } | null;
+      decisionRule: string;
+      narrativeSummary: string | null;
+      insights: IntelligenceInsightEntry[];
+    }>('/analytics/intelligence');
+    return data;
+  },
+};
+
+export const learningApi = {
+  getTopics: async () => {
+    const { data } = await apiClient.get<{
+      success: boolean;
+      topics: LearningTopicEntry[];
+      retention: {
+        dueCardsCount: number;
+        immediateAvg: number | null;
+        delayedAvg: number | null;
+        retentionDropDetected: boolean;
+        recommendations: Array<{
+          topicId: string;
+          subject: string;
+          topic: string;
+          reason: string;
+        }>;
+      };
+    }>('/learning/topics');
+    return data;
+  },
+  createTopic: async (payload: { subject: string; topic: string; notes?: string }) => {
+    const { data } = await apiClient.post<{ success: boolean; topic: LearningTopicEntry }>(
+      '/learning/topics',
+      payload
+    );
+    return data.topic;
+  },
+  addFlashcard: async (topicId: string, payload: { front: string; back: string }) => {
+    const { data } = await apiClient.post<{ success: boolean; topic: LearningTopicEntry }>(
+      `/learning/topics/${topicId}/flashcards`,
+      payload
+    );
+    return data.topic;
+  },
+  reviewFlashcard: async (topicId: string, cardId: string, quality: number) => {
+    const { data } = await apiClient.post<{
+      success: boolean;
+      topic: LearningTopicEntry;
+      sm2: { repetitions: number; intervalDays: number; easeFactor: number; nextReviewAt: string };
+    }>(`/learning/topics/${topicId}/flashcards/${cardId}/review`, { quality });
+    return data;
+  },
+  recordQuiz: async (
+    topicId: string,
+    payload: { quizType: 'immediate' | 'delayed'; totalQuestions: number; correctCount: number }
+  ) => {
+    const { data } = await apiClient.post<{ success: boolean; topic: LearningTopicEntry }>(
+      `/learning/topics/${topicId}/quiz`,
+      payload
+    );
+    return data.topic;
   },
 };
 

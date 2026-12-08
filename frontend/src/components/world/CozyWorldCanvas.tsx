@@ -1,20 +1,21 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { AlertCircle, CloudRain, Sparkles } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { PixelRoadTile } from '@/components/world/WorldSprites';
 import { getTerrainTilePath, getWorldAsset } from '@/lib/worldAssetRegistry';
 import type { WorldData, WorldObjectEntry } from '@/types/habiterra';
 
 const TILE_PX = 40;
-const PIXEL_SCALE = TILE_PX / 32; // Native PNGs are authored at 32px per tile
+const PIXEL_SCALE = TILE_PX / 32;
 
 interface CozyWorldCanvasProps {
   world: WorldData;
   objects: WorldObjectEntry[];
   interactive?: boolean;
-  zoom?: number;
+  fullScreenMode?: boolean;
+  zoom?: number; // multiplier relative to auto-fit (1 = fit viewport)
   selectedObjectId?: string | null;
   placingMode?: {
     itemSlug: string;
@@ -23,6 +24,8 @@ interface CozyWorldCanvasProps {
     name: string;
     isRoad?: boolean;
     requiresRoadAccess?: boolean;
+    movingObjectId?: string;
+    rotation?: number;
   } | null;
   hoverTile?: { x: number; y: number } | null;
   onTileHover?: (coords: { x: number; y: number } | null) => void;
@@ -34,6 +37,7 @@ export function CozyWorldCanvas({
   world,
   objects,
   interactive = false,
+  fullScreenMode = false,
   zoom = 1,
   selectedObjectId = null,
   placingMode = null,
@@ -50,6 +54,11 @@ export function CozyWorldCanvas({
   const unlockedW = bounds.maxX - bounds.minX + 1;
   const unlockedH = bounds.maxY - bounds.minY + 1;
 
+  const mapWidth = cols * TILE_PX;
+  const mapHeight = rows * TILE_PX;
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [viewportSize, setViewportSize] = useState({ width: 960, height: 640 });
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{
     startX: number;
@@ -59,8 +68,35 @@ export function CozyWorldCanvas({
     moved: boolean;
   } | null>(null);
 
-  const mapWidth = cols * TILE_PX;
-  const mapHeight = rows * TILE_PX;
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      setViewportSize({
+        width: el.clientWidth || 960,
+        height: el.clientHeight || 640,
+      });
+    };
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Compute auto-fit scale so the map cleanly fills the viewport with zero right-edge clipping
+  const fitScale = fullScreenMode
+    ? Math.max(
+        0.5,
+        Math.min(
+          (viewportSize.width - 24) / mapWidth,
+          (viewportSize.height - 24) / mapHeight
+        )
+      )
+    : Math.min((viewportSize.width - 16) / mapWidth, 1);
+
+  const effectiveScale = Math.max(0.35, Math.min(2.2, fitScale * zoom));
+  const scaledW = mapWidth * effectiveScale;
+  const scaledH = mapHeight * effectiveScale;
 
   const isTileBlocked = (x: number, y: number) =>
     world.blockedTiles.find((t) => t.x === x && t.y === y);
@@ -71,9 +107,14 @@ export function CozyWorldCanvas({
     y >= cityCenter.y &&
     y < cityCenter.y + cityCenter.height;
 
-  const getObjectAt = (x: number, y: number) =>
+  const getObjectAt = (x: number, y: number, excludeId?: string) =>
     objects.find(
-      (o) => x >= o.x && x < o.x + o.width && y >= o.y && y < o.y + o.height
+      (o) =>
+        o._id !== excludeId &&
+        x >= o.x &&
+        x < o.x + o.width &&
+        y >= o.y &&
+        y < o.y + o.height
     );
 
   const isRoadObject = (obj: WorldObjectEntry) =>
@@ -119,19 +160,21 @@ export function CozyWorldCanvas({
             (blocked.terrain === 'water' || blocked.terrain === 'pond');
           if (!allowWater) return false;
         }
-        if (getObjectAt(tx, ty)) return false;
+        if (getObjectAt(tx, ty, placingMode?.movingObjectId)) return false;
       }
     }
     return true;
   };
 
-  // Depth-sorted non-road objects (bottom-edge Y primary, X secondary)
   const nonRoadObjects = [...objects]
     .filter((o) => !isRoadObject(o))
     .sort((a, b) => a.y + a.height - (b.y + b.height) || a.x - b.x);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!interactive || placingMode) return;
+    if (!interactive || placingMode) {
+      dragRef.current = null;
+      return;
+    }
     dragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -155,14 +198,35 @@ export function CozyWorldCanvas({
     dragRef.current = null;
   };
 
+  const mapSurfaceRef = useRef<HTMLDivElement | null>(null);
+
   const coordFromMouse = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / zoom;
-    const relY = (e.clientY - rect.top) / zoom;
-    const tx = Math.floor(relX / TILE_PX);
-    const ty = Math.floor(relY / TILE_PX);
-    if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return null;
-    return { x: tx, y: ty };
+    const el = mapSurfaceRef.current || e.currentTarget;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    // Fractional tile coordinate inside the borderless scaled map surface
+    const gx = ((e.clientX - rect.left) / rect.width) * cols;
+    const gy = ((e.clientY - rect.top) / rect.height) * rows;
+    if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) return null;
+
+    if (placingMode) {
+      // Center multi-tile footprints symmetrically under the cursor
+      const tx = Math.max(
+        0,
+        Math.min(cols - placingMode.width, Math.round(gx - placingMode.width / 2))
+      );
+      const ty = Math.max(
+        0,
+        Math.min(rows - placingMode.height, Math.round(gy - placingMode.height / 2))
+      );
+      return { x: tx, y: ty };
+    }
+
+    return {
+      x: Math.max(0, Math.min(cols - 1, Math.floor(gx))),
+      y: Math.max(0, Math.min(rows - 1, Math.floor(gy))),
+    };
   };
 
   const centerAsset = getWorldAsset('city-center');
@@ -170,329 +234,327 @@ export function CozyWorldCanvas({
   const centerHeightPx = centerAsset.pixelHeight * PIXEL_SCALE;
 
   return (
-    <div className="relative overflow-hidden rounded-[28px] border border-[#D6BFA5]/60 bg-[#F7F1E8] p-3 sm:p-4 select-none">
-      {/* Top atmospheric strip */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="inline-flex items-center gap-2 rounded-full bg-[#FFFDF9]/95 px-3.5 py-1 border border-[#D6BFA5]/60 text-[#594536] font-semibold shadow-2xs">
-          {health === 'flourishing' ? (
-            <>
-              <Sparkles className="h-3.5 w-3.5 text-[#244B3C]" />
-              <span>
-                {world.name} · Flourishing · Happiness {world.cityMetrics?.happinessScore ?? 55}/100
-              </span>
-            </>
-          ) : health === 'slowed' ? (
-            <>
-              <CloudRain className="h-3.5 w-3.5 text-[#907B67]" />
-              <span>
-                {world.name} · Resting Mist · Complete a recovery mission to brighten your town
-              </span>
-            </>
-          ) : (
-            <span>
-              {world.name} · {unlockedW}×{unlockedH} Unlocked ({cols}×{rows} Map) · Happiness{' '}
-              {world.cityMetrics?.happinessScore ?? 55}/100
-            </span>
-          )}
-        </div>
+    <div
+      ref={viewportRef}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerUp}
+      className={`relative w-full overflow-hidden flex items-center justify-center select-none ${
+        fullScreenMode
+          ? 'h-full bg-[#5B8E3E]'
+          : 'rounded-[24px] border border-[#598D3B]/40 bg-[#5B8E3E] py-3'
+      } ${interactive && !placingMode ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      style={fullScreenMode ? undefined : { minHeight: '260px' }}
+    >
+      {interactive && (pan.x !== 0 || pan.y !== 0) && (
+        <button
+          type="button"
+          onClick={() => setPan({ x: 0, y: 0 })}
+          className="absolute bottom-4 left-4 z-30 rounded-full bg-[#FFFDF9]/95 border border-[#D6BFA5] px-3.5 py-1.5 text-xs font-bold text-[#244B3C] shadow-md cursor-pointer"
+        >
+          Recenter Camera
+        </button>
+      )}
 
-        <div className="flex items-center gap-2">
-          {interactive && (pan.x !== 0 || pan.y !== 0) && (
-            <button
-              type="button"
-              onClick={() => setPan({ x: 0, y: 0 })}
-              className="rounded-full bg-[#FFFDF9] border border-[#D6BFA5] px-3 py-1 text-[11px] font-bold text-[#244B3C] cursor-pointer"
-            >
-              Center Camera
-            </button>
-          )}
-          {placingMode && (
-            <span className="rounded-full bg-[#244B3C] px-3 py-1 text-xs font-semibold text-[#FFFDF9]">
-              Placing {placingMode.name} ({placingMode.width}×{placingMode.height})
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Seamless 2D Pixel-Art PNG Tilemap Viewport */}
+      {/* Exact scaled bounding box with outer border so inner map surface aligns 1:1 with pixels */}
       <div
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerLeave={handlePointerUp}
-        className={`relative overflow-auto rounded-[24px] border-2 border-[#598D3B]/40 shadow-inner ${
-          interactive && !placingMode ? 'cursor-grab active:cursor-grabbing' : ''
-        }`}
-        style={{ backgroundColor: '#598D3B', minHeight: interactive ? '470px' : '320px' }}
+        style={{
+          width: scaledW,
+          height: scaledH,
+          transform: `translate(${pan.x}px, ${pan.y}px)`,
+        }}
+        className="relative shrink-0 box-content rounded-[18px] overflow-hidden border-4 border-[#6A442B]/85 shadow-[0_24px_60px_-14px_rgba(20,45,25,0.55)]"
       >
-        <div className="flex items-center justify-center p-5 min-w-full min-h-full">
-          <div
-            onMouseMove={(e) => {
-              if (!interactive || !placingMode) return;
-              onTileHover?.(coordFromMouse(e));
-            }}
-            onMouseLeave={() => onTileHover?.(null)}
-            onClick={(e) => {
-              if (!interactive) return;
-              if (dragRef.current?.moved) return;
-              const coord = coordFromMouse(e);
-              if (!coord) return;
-              const obj = getObjectAt(coord.x, coord.y);
-              if (obj && !placingMode) {
-                onObjectClick?.(obj);
-              } else {
-                onTileClick?.(coord.x, coord.y);
-              }
-            }}
-            className="relative rounded-[18px] overflow-hidden shadow-[0_24px_50px_-14px_rgba(25,57,46,0.55)] border-4 border-[#6A442B]/80"
-            style={{
-              width: mapWidth,
-              height: mapHeight,
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: 'center center',
-              filter: health === 'slowed' ? 'saturate(0.75) brightness(0.95)' : undefined,
-            }}
-          >
-            {/* LAYER 1: Seamless Textured Pixel Grass, Wildflowers, Water & Cliffs */}
-            <div className="absolute inset-0 pointer-events-none">
-              {Array.from({ length: rows }).map((_, y) =>
-                Array.from({ length: cols }).map((__, x) => {
-                  const blocked = isTileBlocked(x, y);
-                  const locked = !isInsideUnlocked(x, y);
-                  return (
-                    <div
-                      key={`t-${x}-${y}`}
-                      style={{
-                        position: 'absolute',
-                        left: x * TILE_PX,
-                        top: y * TILE_PX,
-                        width: TILE_PX,
-                        height: TILE_PX,
-                      }}
-                    >
-                      <img
-                        src={getTerrainTilePath(x, y, blocked?.terrain)}
-                        alt=""
-                        draggable={false}
-                        className="h-full w-full block"
-                        style={{
-                          imageRendering: 'pixelated',
-                          filter: locked ? 'brightness(0.76) saturate(0.78)' : undefined,
-                        }}
-                      />
-                    </div>
-                  );
-                })
-              )}
-              {/* Soft territory boundary outline showing expandable outer rows/columns */}
-              {(bounds.minX > 0 || bounds.minY > 0 || bounds.maxX < cols - 1 || bounds.maxY < rows - 1) && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: bounds.minX * TILE_PX,
-                    top: bounds.minY * TILE_PX,
-                    width: unlockedW * TILE_PX,
-                    height: unlockedH * TILE_PX,
-                    zIndex: 5,
-                  }}
-                  className="border-2 border-dashed border-[#FFFDF9]/75 rounded-md pointer-events-none"
-                />
-              )}
-            </div>
-
-            {/* LAYER 2: Auto-Tiled Sandy-Cobble Road PNGs & Timber Bridges */}
-            {Array.from(roadObjMap.values()).map((road) => {
-              const isBridge = road.itemSlug === 'wooden-bridge';
-              const n = hasRoadOrCenter(road.x, road.y - 1);
-              const e = hasRoadOrCenter(road.x + 1, road.y);
-              const s = hasRoadOrCenter(road.x, road.y + 1);
-              const w = hasRoadOrCenter(road.x - 1, road.y);
-              const isSelected = selectedObjectId === road._id;
-
-              return (
-                <div
-                  key={road._id}
-                  onClick={(ev) => {
-                    if (!interactive || placingMode) return;
-                    ev.stopPropagation();
-                    onObjectClick?.(road);
-                  }}
-                  style={{
-                    position: 'absolute',
-                    left: road.x * TILE_PX,
-                    top: road.y * TILE_PX,
-                    width: TILE_PX,
-                    height: TILE_PX,
-                    zIndex: 10,
-                  }}
-                  className={`${isSelected ? 'ring-2 ring-[#FFFDF9] z-20' : ''} ${
-                    interactive ? 'cursor-pointer' : ''
-                  }`}
-                >
-                  {isBridge ? (
-                    <img
-                      src={getWorldAsset('wooden-bridge').path}
-                      alt="Timber Bridge"
-                      draggable={false}
-                      className="h-full w-full block"
-                      style={{ imageRendering: 'pixelated' }}
-                    />
-                  ) : (
-                    <PixelRoadTile
-                      n={n}
-                      e={e}
-                      s={s}
-                      w={w}
-                      connected={road.isConnectedToRoad !== false}
-                    />
-                  )}
-                </div>
-              );
-            })}
-
-            {/* LAYER 3: Bottom-Center Anchored City Center Town Hall (2x2) */}
-            <div
-              style={{
-                position: 'absolute',
-                left: (cityCenter.x + cityCenter.width / 2) * TILE_PX,
-                top: (cityCenter.y + cityCenter.height) * TILE_PX,
-                width: centerWidthPx,
-                height: centerHeightPx,
-                transform: 'translate(-50%, -100%)',
-                zIndex: (cityCenter.y + cityCenter.height) * 10 + 20,
-              }}
-              className="pointer-events-none"
-              title="Willowvale Town Hall — City Road Hub"
-            >
-              <img
-                src={centerAsset.path}
-                alt={centerAsset.name}
-                draggable={false}
-                className="h-full w-full block"
-                style={{ imageRendering: 'pixelated' }}
-              />
-            </div>
-
-            {/* LAYER 4: Bottom-Center Anchored, Depth-Sorted PNG Sprites */}
-            {nonRoadObjects.map((obj) => {
-              const asset = getWorldAsset(obj.itemSlug);
-              const spriteW = asset.pixelWidth * PIXEL_SCALE;
-              const spriteH = asset.pixelHeight * PIXEL_SCALE;
-              const isSelected = selectedObjectId === obj._id;
-              const disconnected = obj.isConnectedToRoad === false;
-              const flipped = obj.rotation === 90 || obj.rotation === 180 || obj.rotation === 270;
-
-              const isCenterAnchor = asset.anchor === 'center';
-
-              return (
-                <motion.div
-                  key={obj._id}
-                  initial={{ scale: 0.92, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ duration: 0.18 }}
-                  onClick={(ev) => {
-                    if (!interactive || placingMode) return;
-                    ev.stopPropagation();
-                    onObjectClick?.(obj);
-                  }}
-                  style={
-                    isCenterAnchor
-                      ? {
-                          position: 'absolute',
-                          left: obj.x * TILE_PX,
-                          top: obj.y * TILE_PX,
-                          width: obj.width * TILE_PX,
-                          height: obj.height * TILE_PX,
-                          zIndex: (obj.y + obj.height) * 10 + (asset.layer === 'nature' ? 12 : 18),
-                        }
-                      : {
-                          position: 'absolute',
-                          left: (obj.x + obj.width / 2) * TILE_PX,
-                          top: (obj.y + obj.height) * TILE_PX,
-                          width: spriteW,
-                          height: spriteH,
-                          transform: 'translate(-50%, -100%)',
-                          zIndex: (obj.y + obj.height) * 10 + 20,
-                        }
-                  }
-                  className={`transition-transform ${
-                    interactive && !placingMode ? 'cursor-pointer hover:brightness-105' : ''
-                  } ${isSelected ? 'ring-2 ring-[#FFFDF9] drop-shadow-lg' : ''}`}
-                  title={`${asset.name} (${
-                    disconnected ? 'Disconnected — needs road access!' : 'Operational'
-                  })`}
-                >
-                  <img
-                    src={asset.path}
-                    alt={asset.name}
-                    draggable={false}
-                    className="h-full w-full block select-none"
-                    style={{
-                      imageRendering: 'pixelated',
-                      transform: flipped ? 'scaleX(-1)' : undefined,
-                    }}
-                  />
-                  {disconnected && (
-                    <span
-                      className="absolute -top-1 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-[#FFFDF9] border border-[#9b4444] text-[#9b4444] shadow-sm"
-                      title="Needs road access to Town Hall"
-                    >
-                      <AlertCircle className="h-3.5 w-3.5" />
-                    </span>
-                  )}
-                </motion.div>
-              );
-            })}
-
-            {/* LAYER 5: Placement / Movement Footprint Ghost */}
-            {placingMode && hoverTile && (
-              (() => {
-                const asset = getWorldAsset(placingMode.itemSlug);
-                const valid = canPlaceAt(
-                  hoverTile.x,
-                  hoverTile.y,
-                  placingMode.width,
-                  placingMode.height,
-                  placingMode.itemSlug
-                );
-                const spriteW = asset.pixelWidth * PIXEL_SCALE;
-                const spriteH = asset.pixelHeight * PIXEL_SCALE;
+        <div
+          ref={mapSurfaceRef}
+          onMouseMove={(e) => {
+            if (!interactive || !placingMode) return;
+            onTileHover?.(coordFromMouse(e));
+          }}
+          onMouseLeave={() => onTileHover?.(null)}
+          onClick={(e) => {
+            if (!interactive) return;
+            if (dragRef.current?.moved) return;
+            const coord = coordFromMouse(e);
+            if (!coord) return;
+            const obj = getObjectAt(coord.x, coord.y);
+            if (obj && !placingMode) {
+              onObjectClick?.(obj);
+            } else {
+              onTileClick?.(coord.x, coord.y);
+            }
+          }}
+          className="relative"
+          style={{
+            width: mapWidth,
+            height: mapHeight,
+            transform: `scale(${effectiveScale})`,
+            transformOrigin: 'top left',
+            filter: health === 'slowed' ? 'saturate(0.75) brightness(0.95)' : undefined,
+          }}
+        >
+          {/* LAYER 1: Seamless Textured Pixel Grass, Wildflowers & Pond */}
+          <div className="absolute inset-0 pointer-events-none">
+            {Array.from({ length: rows }).map((_, y) =>
+              Array.from({ length: cols }).map((__, x) => {
+                const blocked = isTileBlocked(x, y);
+                const locked = !isInsideUnlocked(x, y);
                 return (
                   <div
+                    key={`t-${x}-${y}`}
                     style={{
                       position: 'absolute',
-                      left: hoverTile.x * TILE_PX,
-                      top: hoverTile.y * TILE_PX,
-                      width: placingMode.width * TILE_PX,
-                      height: placingMode.height * TILE_PX,
-                      zIndex: 999,
+                      left: x * TILE_PX,
+                      top: y * TILE_PX,
+                      width: TILE_PX,
+                      height: TILE_PX,
                     }}
-                    className={`pointer-events-none border-2 rounded-sm ${
-                      valid
-                        ? 'border-[#FFFDF9] bg-[#244B3C]/35'
-                        : 'border-[#9b4444] bg-[#EBC8C8]/75'
-                    }`}
                   >
                     <img
-                      src={asset.path}
+                      src={getTerrainTilePath(x, y, blocked?.terrain)}
                       alt=""
                       draggable={false}
+                      className="h-full w-full block"
                       style={{
-                        position: 'absolute',
-                        left: '50%',
-                        bottom: 0,
-                        width: spriteW,
-                        height: spriteH,
-                        transform: 'translateX(-50%)',
                         imageRendering: 'pixelated',
-                        opacity: 0.78,
+                        filter: locked ? 'brightness(0.82) saturate(0.84)' : undefined,
                       }}
                     />
                   </div>
                 );
-              })()
+              })
+            )}
+            {(bounds.minX > 0 ||
+              bounds.minY > 0 ||
+              bounds.maxX < cols - 1 ||
+              bounds.maxY < rows - 1) && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: bounds.minX * TILE_PX,
+                  top: bounds.minY * TILE_PX,
+                  width: unlockedW * TILE_PX,
+                  height: unlockedH * TILE_PX,
+                  zIndex: 5,
+                }}
+                className="border-2 border-dashed border-[#FFFDF9]/70 rounded-md pointer-events-none"
+              />
             )}
           </div>
+
+          {/* LAYER 2: Auto-Tiled Sandy-Cobble Road PNGs & Timber Bridges */}
+          {Array.from(roadObjMap.values()).map((road) => {
+            const isBridge = road.itemSlug === 'wooden-bridge';
+            const n = hasRoadOrCenter(road.x, road.y - 1);
+            const e = hasRoadOrCenter(road.x + 1, road.y);
+            const s = hasRoadOrCenter(road.x, road.y + 1);
+            const w = hasRoadOrCenter(road.x - 1, road.y);
+            const isSelected = selectedObjectId === road._id;
+
+            return (
+              <div
+                key={road._id}
+                onClick={(ev) => {
+                  if (!interactive || placingMode) return;
+                  ev.stopPropagation();
+                  onObjectClick?.(road);
+                }}
+                style={{
+                  position: 'absolute',
+                  left: road.x * TILE_PX,
+                  top: road.y * TILE_PX,
+                  width: TILE_PX,
+                  height: TILE_PX,
+                  zIndex: 10,
+                }}
+                className={`${isSelected ? 'ring-2 ring-[#FFFDF9] z-20' : ''} ${
+                  placingMode?.movingObjectId === road._id ? 'opacity-35' : ''
+                } ${interactive ? 'cursor-pointer' : ''}`}
+              >
+                {isBridge ? (
+                  <img
+                    src={getWorldAsset('wooden-bridge').path}
+                    alt="Timber Bridge"
+                    draggable={false}
+                    className="h-full w-full block"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                ) : (
+                  <PixelRoadTile
+                    n={n}
+                    e={e}
+                    s={s}
+                    w={w}
+                    connected={road.isConnectedToRoad !== false}
+                  />
+                )}
+              </div>
+            );
+          })}
+
+          {/* LAYER 3: City Center Town Hall */}
+          <div
+            style={{
+              position: 'absolute',
+              left: (cityCenter.x + cityCenter.width / 2) * TILE_PX,
+              top: (cityCenter.y + cityCenter.height) * TILE_PX,
+              width: centerWidthPx,
+              height: centerHeightPx,
+              transform: 'translate(-50%, -100%)',
+              zIndex: (cityCenter.y + cityCenter.height) * 10 + 20,
+            }}
+            className="pointer-events-none"
+            title="Willowvale Town Hall — City Road Hub"
+          >
+            <img
+              src={centerAsset.path}
+              alt={centerAsset.name}
+              draggable={false}
+              className="h-full w-full block"
+              style={{ imageRendering: 'pixelated' }}
+            />
+          </div>
+
+          {/* LAYER 4: Bottom-Center Anchored, Depth-Sorted PNG Sprites */}
+          {nonRoadObjects.map((obj) => {
+            const asset = getWorldAsset(obj.itemSlug);
+            const spriteW = asset.pixelWidth * PIXEL_SCALE;
+            const spriteH = asset.pixelHeight * PIXEL_SCALE;
+            const isSelected = selectedObjectId === obj._id;
+            const disconnected = obj.isConnectedToRoad === false;
+            const flipped = obj.rotation === 90 || obj.rotation === 180 || obj.rotation === 270;
+            const isCenterAnchor = asset.anchor === 'center';
+
+            return (
+              <motion.div
+                key={obj._id}
+                initial={{ scale: 0.92, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.18 }}
+                onClick={(ev) => {
+                  if (!interactive || placingMode) return;
+                  ev.stopPropagation();
+                  onObjectClick?.(obj);
+                }}
+                style={
+                  isCenterAnchor
+                    ? {
+                        position: 'absolute',
+                        left: obj.x * TILE_PX,
+                        top: obj.y * TILE_PX,
+                        width: obj.width * TILE_PX,
+                        height: obj.height * TILE_PX,
+                        zIndex: (obj.y + obj.height) * 10 + (asset.layer === 'nature' ? 12 : 18),
+                      }
+                    : {
+                        position: 'absolute',
+                        left: (obj.x + obj.width / 2) * TILE_PX,
+                        top: (obj.y + obj.height) * TILE_PX,
+                        width: spriteW,
+                        height: spriteH,
+                        transform: 'translate(-50%, -100%)',
+                        zIndex: (obj.y + obj.height) * 10 + 20,
+                      }
+                }
+                className={`transition-transform ${
+                  interactive && !placingMode ? 'cursor-pointer hover:brightness-105' : ''
+                } ${placingMode?.movingObjectId === obj._id ? 'opacity-35' : ''} ${
+                  isSelected ? 'ring-2 ring-[#FFFDF9] drop-shadow-lg' : ''
+                }`}
+                title={`${asset.name} (${
+                  disconnected ? 'Disconnected — needs road access!' : 'Operational'
+                })`}
+              >
+                <img
+                  src={asset.path}
+                  alt={asset.name}
+                  draggable={false}
+                  className="h-full w-full block select-none"
+                  style={{
+                    imageRendering: 'pixelated',
+                    transform: flipped ? 'scaleX(-1)' : undefined,
+                  }}
+                />
+                {disconnected && (
+                  <span
+                    className="absolute -top-1 right-0 flex h-5 w-5 items-center justify-center rounded-full bg-[#FFFDF9] border border-[#9b4444] text-[#9b4444] shadow-sm"
+                    title="Needs road access to Town Hall"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5" />
+                  </span>
+                )}
+              </motion.div>
+            );
+          })}
+
+          {/* LAYER 5: Placement / Movement Ghost */}
+          {placingMode && hoverTile && (
+            (() => {
+              const asset = getWorldAsset(placingMode.itemSlug);
+              const valid = canPlaceAt(
+                hoverTile.x,
+                hoverTile.y,
+                placingMode.width,
+                placingMode.height,
+                placingMode.itemSlug
+              );
+              const spriteW = asset.pixelWidth * PIXEL_SCALE;
+              const spriteH = asset.pixelHeight * PIXEL_SCALE;
+              const isCenterAnchor = asset.anchor === 'center';
+              const ghostFlipped =
+                placingMode.rotation === 90 ||
+                placingMode.rotation === 180 ||
+                placingMode.rotation === 270;
+              return (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: hoverTile.x * TILE_PX,
+                    top: hoverTile.y * TILE_PX,
+                    width: placingMode.width * TILE_PX,
+                    height: placingMode.height * TILE_PX,
+                    zIndex: 999,
+                  }}
+                  className={`pointer-events-none border-2 rounded-sm ${
+                    valid
+                      ? 'border-[#FFFDF9] bg-[#244B3C]/35'
+                      : 'border-[#9b4444] bg-[#EBC8C8]/75'
+                  }`}
+                >
+                  <img
+                    src={asset.path}
+                    alt=""
+                    draggable={false}
+                    style={
+                      isCenterAnchor
+                        ? {
+                            position: 'absolute',
+                            inset: 0,
+                            width: '100%',
+                            height: '100%',
+                            transform: ghostFlipped ? 'scaleX(-1)' : undefined,
+                            imageRendering: 'pixelated',
+                            opacity: 0.8,
+                          }
+                        : {
+                            position: 'absolute',
+                            left: '50%',
+                            bottom: 0,
+                            width: spriteW,
+                            height: spriteH,
+                            transform: ghostFlipped
+                              ? 'translateX(-50%) scaleX(-1)'
+                              : 'translateX(-50%)',
+                            imageRendering: 'pixelated',
+                            opacity: 0.8,
+                          }
+                    }
+                  />
+                </div>
+              );
+            })()
+          )}
         </div>
       </div>
     </div>

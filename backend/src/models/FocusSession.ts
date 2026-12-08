@@ -13,6 +13,7 @@ export interface IFocusSession extends Document {
   lastResumedAt: Date;
   pausedAt?: Date;
   accumulatedActiveSeconds: number;
+  interruptionsCount: number;
   completedAt?: Date;
   actualMinutes: number;
   status: FocusSessionStatus;
@@ -37,6 +38,7 @@ const focusSessionSchema = new Schema<IFocusSession>(
     lastResumedAt: { type: Date, required: true, default: Date.now },
     pausedAt: { type: Date },
     accumulatedActiveSeconds: { type: Number, default: 0, min: 0 },
+    interruptionsCount: { type: Number, default: 0, min: 0 },
     completedAt: { type: Date },
     actualMinutes: { type: Number, default: 0, min: 0 },
     status: {

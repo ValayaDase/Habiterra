@@ -107,6 +107,7 @@ export async function pauseFocusSession(req: AuthRequest, res: Response, next: N
     const now = new Date();
     const delta = Math.max(0, Math.floor((now.getTime() - session.lastResumedAt.getTime()) / 1000));
     session.accumulatedActiveSeconds += delta;
+    session.interruptionsCount = (session.interruptionsCount || 0) + 1;
     session.pausedAt = now;
     session.status = 'paused';
     await session.save();

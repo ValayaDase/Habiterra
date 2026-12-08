@@ -7,7 +7,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/tests/journey.test.ts"
+    "test": "tsx src/tests/journey.test.ts && tsx src/tests/intelligence.test.ts"
   },
   "keywords": [],
   "author": "",

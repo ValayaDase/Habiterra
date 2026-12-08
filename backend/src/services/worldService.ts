@@ -9,15 +9,10 @@ import { debitCoins, unlockAchievement } from './rewardService';
 
 function buildBlockedShoreline(width: number, height: number) {
   return [
-    { x: 0, y: 0, terrain: 'water' as const },
-    { x: 1, y: 0, terrain: 'water' as const },
-    { x: 0, y: 1, terrain: 'water' as const },
     { x: width - 1, y: height - 1, terrain: 'pond' as const },
     { x: width - 2, y: height - 1, terrain: 'pond' as const },
     { x: width - 1, y: height - 2, terrain: 'pond' as const },
     { x: width - 2, y: height - 2, terrain: 'pond' as const },
-    { x: width - 1, y: 0, terrain: 'cliff' as const },
-    { x: 0, y: height - 1, terrain: 'cliff' as const },
   ];
 }
 
@@ -95,12 +90,15 @@ export async function initializeStarterWorld(
 }
 
 async function seedStarterObjectsForWorld(userId: string | Types.ObjectId, world: IWorld) {
-  // Starter world: ONLY one house, one tree, and minimal road access from Town Hall
+  // Starter world: Town Hall at (11,8), horizontal front avenue along y=10, 1 house facing road, and 1 tree
   const starterPlacements = [
-    { slug: 'city-road', x: 10, y: 8 },
-    { slug: 'city-road', x: 10, y: 9 },
+    { slug: 'city-road', x: 8, y: 10 },
+    { slug: 'city-road', x: 9, y: 10 },
+    { slug: 'city-road', x: 10, y: 10 },
+    { slug: 'city-road', x: 11, y: 10 },
+    { slug: 'city-road', x: 12, y: 10 },
     { slug: 'small-house', x: 8, y: 8 },
-    { slug: 'small-tree', x: 14, y: 7 },
+    { slug: 'small-tree', x: 15, y: 8 },
   ];
 
   const uniqueSlugs = Array.from(new Set(starterPlacements.map((p) => p.slug)));

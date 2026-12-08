@@ -23,6 +23,13 @@ export interface ITask extends Document {
   isRecurring: boolean;
   recurrencePattern: 'none' | 'daily' | 'weekdays' | 'weekly';
   isProjectMilestone: boolean;
+  dependsOnTaskId?: Types.ObjectId;
+  parentTaskId?: Types.ObjectId;
+  postponedCount: number;
+  scheduledStart?: Date;
+  scheduledEnd?: Date;
+  actualMinutes?: number;
+  userPriorityOverride?: boolean;
   completedAt?: Date;
   rewardClaimed: boolean;
   coinsAwarded: number;
@@ -61,6 +68,13 @@ const taskSchema = new Schema<ITask>(
       default: 'none',
     },
     isProjectMilestone: { type: Boolean, default: false },
+    dependsOnTaskId: { type: Schema.Types.ObjectId, ref: 'Task' },
+    parentTaskId: { type: Schema.Types.ObjectId, ref: 'Task' },
+    postponedCount: { type: Number, default: 0, min: 0 },
+    scheduledStart: { type: Date },
+    scheduledEnd: { type: Date },
+    actualMinutes: { type: Number, min: 1, max: 600 },
+    userPriorityOverride: { type: Boolean, default: false },
     completedAt: { type: Date },
     rewardClaimed: { type: Boolean, default: false },
     coinsAwarded: { type: Number, default: 0 },

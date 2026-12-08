@@ -8,8 +8,11 @@ import {
   AlertTriangle,
   Compass,
   Expand,
+  Hammer,
   Heart,
   Loader2,
+  Maximize2,
+  Minimize2,
   Move,
   PackageMinus,
   Plus,
@@ -19,6 +22,7 @@ import {
   Smile,
   Store,
   Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -34,7 +38,11 @@ function WorldBuilderContent() {
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [zoom, setZoom] = useState(0.78);
+  const [zoom, setZoom] = useState(1); // 1 = auto-fit full screen
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [dockOpen, setDockOpen] = useState(true);
+  const [statsOpen, setStatsOpen] = useState(false);
+
   const [hoverTile, setHoverTile] = useState<{ x: number; y: number } | null>(null);
   const [placingItemOverride, setPlacingItemOverride] = useState<
     InventoryItemEntry | null | undefined
@@ -82,7 +90,6 @@ function WorldBuilderContent() {
     onSuccess: (res) => {
       setDraftObjects(null);
       invalidateAll();
-      // Keep road tool selected if more roads remain in inventory for fluid road painting!
       if (placingItem?.item.isRoad && placingItem.quantityAvailable > 1) {
         setPlacingItem({
           ...placingItem,
@@ -206,7 +213,10 @@ function WorldBuilderContent() {
           b.x < x + movingObject.width &&
           b.y >= y &&
           b.y < y + movingObject.height &&
-          !(movingObject.itemSlug === 'wooden-bridge' && (b.terrain === 'water' || b.terrain === 'pond'))
+          !(
+            movingObject.itemSlug === 'wooden-bridge' &&
+            (b.terrain === 'water' || b.terrain === 'pond')
+          )
       );
       if (
         hitsCenter ||
@@ -215,7 +225,7 @@ function WorldBuilderContent() {
         x + movingObject.width > world.gridWidth ||
         y + movingObject.height > world.gridHeight
       ) {
-        pushToast('Cannot move building onto an occupied, City Center, or water tile.', 'error');
+        pushToast('Cannot move building onto an occupied, Town Hall, or water tile.', 'error');
         return;
       }
 
@@ -223,8 +233,9 @@ function WorldBuilderContent() {
         (prev || objects).map((o) => (o._id === movingObject._id ? { ...o, x, y } : o))
       );
       setMovingObjectId(null);
+      setHoverTile(null);
       setHasUnsavedChanges(true);
-      pushToast('Moved! Click "Save City" to recalculate road connectivity & happiness.', 'info');
+      pushToast('Moved! Click "Save" to update road connectivity & happiness.', 'info');
     }
   };
 
@@ -241,14 +252,22 @@ function WorldBuilderContent() {
 
   if (worldQuery.isLoading || !world) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-7 w-7 animate-spin text-[#244B3C]" />
+      <div className="flex h-[calc(100vh-80px)] items-center justify-center bg-[#5B8E3E]">
+        <Loader2 className="h-8 w-8 animate-spin text-[#FFFDF9]" />
       </div>
     );
   }
 
   const expandCost = world.expansionLevel === 1 ? 250 : world.expansionLevel === 2 ? 500 : null;
   const metrics = world.cityMetrics;
+  const bounds = world.unlockedBounds || {
+    minX: 0,
+    minY: 0,
+    maxX: world.gridWidth - 1,
+    maxY: world.gridHeight - 1,
+  };
+  const unlockedW = bounds.maxX - bounds.minX + 1;
+  const unlockedH = bounds.maxY - bounds.minY + 1;
 
   const necessityBars = [
     { label: 'Road Connectivity', weight: '20%', value: metrics?.necessities.roadConnectivity ?? 100 },
@@ -260,48 +279,97 @@ function WorldBuilderContent() {
   ];
 
   return (
-    <div className="space-y-6">
-      {/* City Header Controls */}
-      <div className="habiterra-panel p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-[#5B8E3E] overflow-hidden'
+          : 'relative w-full h-[calc(100vh-65px)] bg-[#5B8E3E] overflow-hidden'
+      }
+    >
+      {/* Full-Screen 2D Pixel-Art Village Canvas */}
+      <CozyWorldCanvas
+        world={world}
+        objects={objects}
+        interactive
+        fullScreenMode
+        zoom={zoom}
+        selectedObjectId={selectedObjectId}
+        placingMode={
+          placingItem
+            ? {
+                itemSlug: placingItem.itemSlug,
+                width: placingItem.item.width,
+                height: placingItem.item.height,
+                name: placingItem.item.name,
+                isRoad: placingItem.item.isRoad,
+                requiresRoadAccess: placingItem.item.requiresRoadAccess,
+              }
+            : movingObject
+            ? {
+                itemSlug: movingObject.itemSlug,
+                width: movingObject.width,
+                height: movingObject.height,
+                name: `Moving ${movingObject.itemSlug.replace(/-/g, ' ')}`,
+                movingObjectId: movingObject._id,
+                rotation: movingObject.rotation,
+              }
+            : null
+        }
+        hoverTile={hoverTile}
+        onTileHover={setHoverTile}
+        onTileClick={handleTileClick}
+        onObjectClick={(obj) => {
+          setPlacingItem(null);
+          setMovingObjectId(null);
+          setSelectedObjectId((prev) => (prev === obj._id ? null : obj._id));
+        }}
+      />
+
+      {/* Floating Compact Top HUD */}
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-[#D6BFA5]/70 bg-[#FFFDF9]/95 px-3.5 py-2 shadow-lg backdrop-blur-sm">
           <input
             value={worldNameEdit}
             onChange={(e) => {
               setWorldNameEdit(e.target.value);
               setHasUnsavedChanges(true);
             }}
-            className="font-[var(--font-display)] text-xl sm:text-2xl font-bold text-[#244B3C] bg-transparent border-b border-transparent focus:border-[#D6BFA5] focus:outline-none px-1"
-            aria-label="City name"
+            className="w-36 sm:w-44 font-[var(--font-display)] text-base font-bold text-[#244B3C] bg-transparent border-b border-transparent focus:border-[#D6BFA5] focus:outline-none"
+            aria-label="Town name"
           />
           <StatusPill health={world.islandHealth} />
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3DEDC] px-3 py-1 text-xs font-bold text-[#594536]">
+          <button
+            onClick={() => setStatsOpen((s) => !s)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#F3DEDC] px-3 py-1 text-xs font-bold text-[#594536] hover:bg-[#EBC8C8] cursor-pointer"
+          >
             <Smile className="h-3.5 w-3.5 text-[#244B3C]" />
             Happiness {metrics?.happinessScore ?? 55}/100
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F1E8] px-3 py-1 text-xs font-bold text-[#594536]">
-            <Users className="h-3.5 w-3.5 text-[#244B3C]" />
-            Capacity {metrics?.populationCapacity ?? 0}
+          </button>
+          <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-[#F7F1E8] px-2.5 py-1 text-[11px] font-bold text-[#594536]">
+            <Users className="h-3 w-3 text-[#244B3C]" />
+            {unlockedW}×{unlockedH} Area
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#D6BFA5]/70 bg-[#FFFDF9]/95 px-2.5 py-1.5 shadow-lg backdrop-blur-sm">
           <button
-            onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.1).toFixed(2))))}
-            className="rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] p-2 text-[#594536] hover:bg-[#F7F1E8] cursor-pointer"
-            aria-label="Zoom out"
+            onClick={() => setZoom((z) => Math.max(0.7, Number((z - 0.15).toFixed(2))))}
+            className="rounded-xl p-1.5 text-[#594536] hover:bg-[#F7F1E8] cursor-pointer"
+            title="Zoom out"
           >
             <ZoomOut className="h-4 w-4" />
           </button>
           <button
-            onClick={() => setZoom(0.85)}
-            className="rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-2 text-xs font-bold text-[#594536]"
+            onClick={() => setZoom(1)}
+            className="rounded-xl px-2 py-1 text-xs font-bold text-[#594536] hover:bg-[#F7F1E8] cursor-pointer"
+            title="Fit to screen"
           >
-            {Math.round(zoom * 100)}%
+            Fit ({Math.round(zoom * 100)}%)
           </button>
           <button
-            onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
-            className="rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] p-2 text-[#594536] hover:bg-[#F7F1E8] cursor-pointer"
-            aria-label="Zoom in"
+            onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))}
+            className="rounded-xl p-1.5 text-[#594536] hover:bg-[#F7F1E8] cursor-pointer"
+            title="Zoom in"
           >
             <ZoomIn className="h-4 w-4" />
           </button>
@@ -310,277 +378,295 @@ function WorldBuilderContent() {
             <button
               onClick={() => expandMutation.mutate()}
               disabled={expandMutation.isPending}
-              className="inline-flex items-center gap-1.5 rounded-2xl border border-[#A8B9A0] bg-[#A8B9A0]/25 px-4 py-2 text-xs font-bold text-[#19392E] hover:bg-[#A8B9A0]/40 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-xl bg-[#A8B9A0]/30 px-3 py-1.5 text-xs font-bold text-[#19392E] hover:bg-[#A8B9A0]/50 cursor-pointer"
+              title="Expands 1 row up/down and 1 column left/right"
             >
               <Expand className="h-3.5 w-3.5" />
-              Expand City ({expandCost} coins)
+              Expand ({expandCost})
+            </button>
+          )}
+
+          {hasUnsavedChanges && (
+            <button
+              onClick={() => saveLayoutMutation.mutate()}
+              disabled={saveLayoutMutation.isPending}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#244B3C] px-3.5 py-1.5 text-xs font-bold text-[#FFFDF9] hover:bg-[#19392E] cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Save
             </button>
           )}
 
           <button
-            onClick={() => saveLayoutMutation.mutate()}
-            disabled={!hasUnsavedChanges || saveLayoutMutation.isPending}
-            className={`inline-flex items-center gap-1.5 rounded-2xl px-5 py-2 text-xs font-bold transition cursor-pointer ${
-              hasUnsavedChanges
-                ? 'bg-[#244B3C] text-[#FFFDF9] hover:bg-[#19392E]'
-                : 'bg-[#D6BFA5]/40 text-[#907B67] cursor-default'
+            onClick={() => setDockOpen((d) => !d)}
+            className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer ${
+              dockOpen ? 'bg-[#244B3C] text-[#FFFDF9]' : 'bg-[#F7F1E8] text-[#594536]'
             }`}
           >
-            <Save className="h-3.5 w-3.5" />
-            Save City
+            <Hammer className="h-3.5 w-3.5" />
+            Build
+          </button>
+
+          <button
+            onClick={() => setIsFullscreen((f) => !f)}
+            className="rounded-xl bg-[#F7F1E8] p-1.5 text-[#244B3C] hover:bg-[#D6BFA5]/30 cursor-pointer"
+            title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
         </div>
       </div>
 
-      {/* Main Split: 2D Top-Down City Map + Placement / Inspector Panel */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8">
-          <CozyWorldCanvas
-            world={world}
-            objects={objects}
-            interactive
-            zoom={zoom}
-            selectedObjectId={selectedObjectId}
-            placingMode={
-              placingItem
-                ? {
-                    itemSlug: placingItem.itemSlug,
-                    width: placingItem.item.width,
-                    height: placingItem.item.height,
-                    name: placingItem.item.name,
-                    isRoad: placingItem.item.isRoad,
-                    requiresRoadAccess: placingItem.item.requiresRoadAccess,
-                  }
-                : movingObject
-                ? {
-                    itemSlug: movingObject.itemSlug,
-                    width: movingObject.width,
-                    height: movingObject.height,
-                    name: `Moving ${movingObject.itemSlug.replace(/-/g, ' ')}`,
-                  }
-                : null
-            }
-            hoverTile={hoverTile}
-            onTileHover={setHoverTile}
-            onTileClick={handleTileClick}
-            onObjectClick={(obj) => {
-              setPlacingItem(null);
-              setMovingObjectId(null);
-              setSelectedObjectId((prev) => (prev === obj._id ? null : obj._id));
-            }}
-          />
+      {/* Placement Mode Banner */}
+      {placingItem && (
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-full bg-[#244B3C] px-5 py-2.5 text-xs font-semibold text-[#FFFDF9] shadow-xl">
+          <span>
+            Click open grass inside the white dashed border to place{' '}
+            <strong>{placingItem.item.name}</strong> ({placingItem.item.width}×
+            {placingItem.item.height})
+          </span>
+          <button
+            onClick={() => setPlacingItem(null)}
+            className="rounded-full bg-[#FFFDF9]/20 px-3 py-1 font-bold cursor-pointer"
+          >
+            Done
+          </button>
         </div>
+      )}
 
-        {/* Right Controls: Selected Object + Construction Dock */}
-        <div className="lg:col-span-4 space-y-5">
-          {selectedObject && (
-            <div className="habiterra-card p-5 space-y-3 border-[#244B3C]">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#907B67]">
-                  Selected Structure
-                </p>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                    selectedObject.isConnectedToRoad
-                      ? 'bg-[#A8B9A0]/30 text-[#19392E]'
-                      : 'bg-[#F3DEDC] text-[#9b4444]'
-                  }`}
-                >
-                  {selectedObject.isConnectedToRoad ? 'Connected & Operational' : 'Needs Road Access'}
-                </span>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="h-14 w-14 rounded-2xl bg-[#F7F1E8] p-2">
-                  <WorldAssetSprite
-                    spriteKey={selectedObject.itemSlug}
-                    width={selectedObject.width}
-                    height={selectedObject.height}
-                    health={world.islandHealth}
-                    rotation={selectedObject.rotation}
-                  />
-                </div>
-                <div>
-                  <h3 className="font-bold text-[#244B3C] capitalize">
-                    {selectedObject.itemSlug.replace(/-/g, ' ')}
-                  </h3>
-                  <p className="text-xs text-[#907B67]">
-                    Footprint {selectedObject.width}×{selectedObject.height} · ({selectedObject.x},{' '}
-                    {selectedObject.y})
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-1">
-                <button
-                  onClick={() => {
-                    setMovingObjectId(selectedObject._id);
-                    pushToast('Click any open terrain spot to move this building.', 'info');
-                  }}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F7F1E8] py-2 text-xs font-bold text-[#244B3C] hover:bg-[#A8B9A0]/25 cursor-pointer"
-                >
-                  <Move className="h-3.5 w-3.5" />
-                  Move
-                </button>
-                <button
-                  onClick={handleRotateSelected}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F7F1E8] py-2 text-xs font-bold text-[#244B3C] hover:bg-[#A8B9A0]/25 cursor-pointer"
-                >
-                  <RotateCw className="h-3.5 w-3.5" />
-                  Rotate
-                </button>
-                <button
-                  onClick={() => removeMutation.mutate(selectedObject._id)}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F3DEDC] py-2 text-xs font-bold text-[#9b4444] cursor-pointer"
-                >
-                  <PackageMinus className="h-3.5 w-3.5" />
-                  Store
-                </button>
-              </div>
+      {/* Moving Mode Banner */}
+      {movingObject && (
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-full bg-[#244B3C] px-5 py-2.5 text-xs font-semibold text-[#FFFDF9] shadow-xl">
+          <span className="capitalize">
+            Click highlighted area inside the white dashed border to move{' '}
+            <strong>{movingObject.itemSlug.replace(/-/g, ' ')}</strong> ({movingObject.width}×
+            {movingObject.height})
+          </span>
+          <button
+            onClick={() => {
+              setMovingObjectId(null);
+              setHoverTile(null);
+            }}
+            className="rounded-full bg-[#FFFDF9]/20 px-3 py-1 font-bold cursor-pointer"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Floating Selected Object Inspector */}
+      {selectedObject && !movingObject && (
+        <div className="absolute bottom-4 left-4 z-30 w-72 rounded-2xl border border-[#244B3C]/40 bg-[#FFFDF9]/95 p-4 shadow-xl backdrop-blur-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                selectedObject.isConnectedToRoad
+                  ? 'bg-[#A8B9A0]/30 text-[#19392E]'
+                  : 'bg-[#F3DEDC] text-[#9b4444]'
+              }`}
+            >
+              {selectedObject.isConnectedToRoad ? 'Connected & Operational' : 'Needs Road Access'}
+            </span>
+            <button
+              onClick={() => setSelectedObjectId(null)}
+              className="rounded-full p-1 text-[#907B67] hover:bg-[#F7F1E8]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 rounded-xl bg-[#F7F1E8] p-1.5">
+              <WorldAssetSprite
+                spriteKey={selectedObject.itemSlug}
+                width={selectedObject.width}
+                height={selectedObject.height}
+                health={world.islandHealth}
+                rotation={selectedObject.rotation}
+              />
             </div>
-          )}
+            <div>
+              <h3 className="font-bold text-sm text-[#244B3C] capitalize">
+                {selectedObject.itemSlug.replace(/-/g, ' ')}
+              </h3>
+              <p className="text-[11px] text-[#907B67]">
+                {selectedObject.width}×{selectedObject.height} · ({selectedObject.x},{' '}
+                {selectedObject.y})
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              onClick={() => {
+                setMovingObjectId(selectedObject._id);
+                pushToast('Click any open spot inside unlocked bounds to move.', 'info');
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F7F1E8] py-2 text-xs font-bold text-[#244B3C] hover:bg-[#A8B9A0]/25 cursor-pointer"
+            >
+              <Move className="h-3.5 w-3.5" />
+              Move
+            </button>
+            <button
+              onClick={handleRotateSelected}
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F7F1E8] py-2 text-xs font-bold text-[#244B3C] hover:bg-[#A8B9A0]/25 cursor-pointer"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              Rotate
+            </button>
+            <button
+              onClick={() => removeMutation.mutate(selectedObject._id)}
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#F3DEDC] py-2 text-xs font-bold text-[#9b4444] cursor-pointer"
+            >
+              <PackageMinus className="h-3.5 w-3.5" />
+              Store
+            </button>
+          </div>
+        </div>
+      )}
 
-          {/* Construction Dock */}
-          <div className="habiterra-panel p-5 space-y-3.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#244B3C]">Construction Dock</h3>
+      {/* Floating Collapsible Construction Dock */}
+      {dockOpen && (
+        <div className="absolute top-18 right-3 bottom-3 z-20 w-68 max-w-[85vw] flex flex-col rounded-3xl border border-[#D6BFA5]/70 bg-[#FFFDF9]/95 p-4 shadow-xl backdrop-blur-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-bold text-[#244B3C]">Construction Dock</h3>
+            <div className="flex items-center gap-2">
               <Link
                 href="/marketplace"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#244B3C] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#244B3C] hover:underline"
               >
-                <Store className="h-3.5 w-3.5" />
-                Marketplace
+                <Store className="h-3 w-3" />
+                Shop
               </Link>
+              <button
+                onClick={() => setDockOpen(false)}
+                className="rounded-full p-1 text-[#907B67] hover:bg-[#F7F1E8] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
+          </div>
 
-            {/* Quick Buy Roads Shortcut */}
-            <button
-              onClick={() => quickBuyRoadMutation.mutate()}
-              disabled={quickBuyRoadMutation.isPending}
-              className="w-full flex items-center justify-between rounded-2xl border border-[#D6BFA5] bg-[#F7F1E8] px-3.5 py-2.5 text-xs font-bold text-[#244B3C] hover:bg-[#D6BFA5]/25 cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Route className="h-4 w-4" />
-                Quick-Buy 3× Paved Roads
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#244B3C] px-2.5 py-0.5 text-[11px] text-[#FFFDF9]">
-                <Plus className="h-3 w-3" /> 45 Coins
-              </span>
-            </button>
+          <button
+            onClick={() => quickBuyRoadMutation.mutate()}
+            disabled={quickBuyRoadMutation.isPending}
+            className="mb-3 w-full flex items-center justify-between rounded-2xl border border-[#D6BFA5] bg-[#F7F1E8] px-3 py-2 text-xs font-bold text-[#244B3C] hover:bg-[#D6BFA5]/25 cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Route className="h-3.5 w-3.5" />
+              3× Village Roads
+            </span>
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#244B3C] px-2 py-0.5 text-[10px] text-[#FFFDF9]">
+              <Plus className="h-3 w-3" /> 45
+            </span>
+          </button>
 
-            {placingItem && (
-              <div className="rounded-2xl bg-[#244B3C] p-3 text-xs text-[#FFFDF9] flex items-center justify-between">
-                <span>
-                  Placing: <strong>{placingItem.item.name}</strong>
-                </span>
-                <button
-                  onClick={() => setPlacingItem(null)}
-                  className="rounded-lg bg-[#FFFDF9]/20 px-2 py-1 font-bold"
-                >
-                  Done
-                </button>
-              </div>
-            )}
-
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
             {availableInventory.length === 0 ? (
-              <div className="rounded-2xl bg-[#F7F1E8] p-5 text-center space-y-2">
+              <div className="rounded-2xl bg-[#F7F1E8] p-4 text-center space-y-2">
                 <p className="text-xs font-semibold text-[#594536]">
                   All owned buildings and roads are placed!
                 </p>
                 <Link
                   href="/marketplace"
-                  className="inline-block rounded-xl bg-[#244B3C] px-4 py-2 text-xs font-bold text-[#FFFDF9]"
+                  className="inline-block rounded-xl bg-[#244B3C] px-3.5 py-2 text-xs font-bold text-[#FFFDF9]"
                 >
-                  Purchase Buildings
+                  Open Marketplace
                 </Link>
               </div>
             ) : (
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                {availableInventory.map((inv) => {
-                  const active = placingItem?._id === inv._id;
-                  return (
-                    <button
-                      key={inv._id}
-                      onClick={() => {
-                        setSelectedObjectId(null);
-                        setMovingObjectId(null);
-                        setPlacingItem(active ? null : inv);
-                      }}
-                      className={`w-full flex items-center gap-3 rounded-2xl border p-2.5 text-left transition cursor-pointer ${
-                        active
-                          ? 'border-[#244B3C] bg-[#A8B9A0]/25'
-                          : 'border-[#D6BFA5]/50 bg-[#F7F1E8]/65 hover:bg-[#F7F1E8]'
-                      }`}
-                    >
-                      <div className="h-11 w-11 shrink-0 rounded-xl bg-[#FFFDF9] p-1">
-                        <WorldAssetSprite
-                          spriteKey={inv.item.spriteKey}
-                          width={inv.item.width}
-                          height={inv.item.height}
-                          health={world.islandHealth}
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-[#244B3C]">
-                          {inv.item.name}
-                        </p>
-                        <p className="text-[11px] text-[#907B67]">
-                          {inv.quantityAvailable} ready · {inv.item.width}×{inv.item.height}
-                        </p>
-                      </div>
-                      <span className="rounded-full bg-[#244B3C] px-2.5 py-1 text-[10px] font-bold text-[#FFFDF9]">
-                        {active ? 'Active' : 'Place'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              availableInventory.map((inv) => {
+                const active = placingItem?._id === inv._id;
+                return (
+                  <button
+                    key={inv._id}
+                    onClick={() => {
+                      setSelectedObjectId(null);
+                      setMovingObjectId(null);
+                      setPlacingItem(active ? null : inv);
+                    }}
+                    className={`w-full flex items-center gap-2.5 rounded-2xl border p-2 text-left transition cursor-pointer ${
+                      active
+                        ? 'border-[#244B3C] bg-[#A8B9A0]/25'
+                        : 'border-[#D6BFA5]/50 bg-[#F7F1E8]/70 hover:bg-[#F7F1E8]'
+                    }`}
+                  >
+                    <div className="h-10 w-10 shrink-0 rounded-xl bg-[#FFFDF9] p-1">
+                      <WorldAssetSprite
+                        spriteKey={inv.item.spriteKey}
+                        width={inv.item.width}
+                        height={inv.item.height}
+                        health={world.islandHealth}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-[#244B3C]">
+                        {inv.item.name}
+                      </p>
+                      <p className="text-[10px] text-[#907B67]">
+                        {inv.quantityAvailable} ready · {inv.item.width}×{inv.item.height}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </div>
         </div>
-      </div>
+      )}
 
-      {/* City Necessities & Happiness Engine Dashboard */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Happiness Score & 6 Weighted Necessities */}
-        <div className="lg:col-span-7 habiterra-panel p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Slide-Over City Happiness & Necessities Drawer */}
+      {statsOpen && (
+        <div className="absolute top-18 left-3 bottom-3 z-30 w-96 max-w-[92vw] overflow-y-auto rounded-3xl border border-[#D6BFA5]/70 bg-[#FFFDF9]/97 p-5 shadow-2xl backdrop-blur-sm space-y-5">
+          <div className="flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#907B67]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#907B67]">
                 City Necessities Engine
-              </span>
-              <h3 className="text-xl font-bold text-[#244B3C]">
-                City Happiness & Service Coverage
-              </h3>
-              <p className="text-xs text-[#907B67]">
-                Separate from productivity consistency — only placed, road-connected operational buildings count.
+              </p>
+              <h3 className="text-lg font-bold text-[#244B3C]">Happiness & Coverage</h3>
+            </div>
+            <button
+              onClick={() => setStatsOpen(false)}
+              className="rounded-full p-1.5 text-[#907B67] hover:bg-[#F7F1E8] cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between rounded-2xl bg-[#F7F1E8] p-4">
+            <div className="space-y-1 text-xs">
+              <p className="font-bold text-[#244B3C]">
+                Capacity: {metrics?.populationCapacity ?? 0} residents
+              </p>
+              <p className="text-[#594536]">
+                Connected: {metrics?.connectedBuildingsCount ?? 0} /{' '}
+                {metrics?.totalBuildingsRequiringRoad ?? 0} buildings
+              </p>
+              <p className="text-[11px] text-[#907B67]">
+                Strongest: <strong>{metrics?.strongestNecessity}</strong>
+              </p>
+              <p className="text-[11px] text-[#907B67]">
+                Weakest: <strong>{metrics?.weakestNecessity}</strong>
               </p>
             </div>
             <CircularProgressRing
               percentage={metrics?.happinessScore ?? 55}
-              size={84}
-              strokeWidth={8}
-              sublabel="Happiness"
+              size={78}
+              strokeWidth={7}
+              sublabel="Happy"
             />
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-3.5">
+          <div className="space-y-2.5">
             {necessityBars.map((item) => (
-              <div key={item.label} className="rounded-2xl bg-[#F7F1E8] p-3.5 space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#244B3C]">
-                    {item.label}{' '}
-                    <span className="font-normal text-[#907B67]">({item.weight})</span>
+              <div key={item.label} className="space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="font-semibold text-[#244B3C]">
+                    {item.label} <span className="text-[#907B67]">({item.weight})</span>
                   </span>
-                  <span className="font-extrabold text-[#594536]">{item.value}%</span>
+                  <span className="font-bold text-[#594536]">{item.value}%</span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-[#FFFDF9] overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-[#F7F1E8] overflow-hidden">
                   <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      item.value >= 75
-                        ? 'bg-[#244B3C]'
-                        : item.value >= 40
-                        ? 'bg-[#A8B9A0]'
-                        : 'bg-[#EBC8C8]'
-                    }`}
+                    className="h-full rounded-full bg-[#244B3C]"
                     style={{ width: `${item.value}%` }}
                   />
                 </div>
@@ -588,68 +674,33 @@ function WorldBuilderContent() {
             ))}
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-3 text-xs pt-1">
-            <div className="rounded-2xl bg-[#A8B9A0]/20 p-3.5">
-              <p className="font-bold text-[#19392E]">Strongest Necessity</p>
-              <p className="mt-0.5 text-[#594536]">{metrics?.strongestNecessity}</p>
-            </div>
-            <div className="rounded-2xl bg-[#F3DEDC]/75 p-3.5">
-              <p className="font-bold text-[#594536]">Weakest Necessity</p>
-              <p className="mt-0.5 text-[#594536]">{metrics?.weakestNecessity}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* City Needs, Missing Infrastructure & Explanation */}
-        <div className="lg:col-span-5 habiterra-panel p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <Compass className="h-5 w-5 text-[#244B3C]" />
-            <h3 className="text-lg font-bold text-[#244B3C]">City Needs & Recommendations</h3>
-          </div>
-
-          <div className="space-y-2.5">
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase text-[#907B67] inline-flex items-center gap-1">
+              <Compass className="h-3.5 w-3.5 text-[#244B3C]" />
+              Recommendations
+            </p>
             {(metrics?.recommendations || []).map((rec, i) => (
               <div
                 key={i}
-                className="flex items-start gap-2.5 rounded-2xl border border-[#D6BFA5]/50 bg-[#F7F1E8]/75 px-3.5 py-3 text-xs text-[#594536]"
+                className="flex items-start gap-2 rounded-2xl bg-[#F7F1E8] px-3 py-2.5 text-xs text-[#594536]"
               >
-                <AlertTriangle className="h-4 w-4 text-[#244B3C] shrink-0 mt-0.5" />
-                <span className="font-medium">{rec}</span>
+                <AlertTriangle className="h-3.5 w-3.5 text-[#244B3C] shrink-0 mt-0.5" />
+                <span>{rec}</span>
               </div>
             ))}
           </div>
 
-          {(metrics?.missingInfrastructure?.length || 0) > 0 && (
-            <div className="pt-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#907B67] mb-2">
-                Missing Infrastructure
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {metrics?.missingInfrastructure.map((m) => (
-                  <span
-                    key={m}
-                    className="rounded-full bg-[#F3DEDC] px-3 py-1 text-[11px] font-semibold text-[#594536]"
-                  >
-                    {m}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="pt-2 border-t border-[#D6BFA5]/40 space-y-1.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#907B67] inline-flex items-center gap-1.5">
+          <div className="space-y-1 border-t border-[#D6BFA5]/40 pt-3 text-xs text-[#594536]">
+            <p className="font-bold text-[#907B67] inline-flex items-center gap-1">
               <Heart className="h-3.5 w-3.5 text-[#244B3C]" />
               Why Happiness Is {metrics?.happinessScore ?? 55}/100
             </p>
             {(metrics?.happinessExplanation || []).map((line, i) => (
-              <p key={i} className="text-xs text-[#594536] leading-relaxed">
-                • {line}
-              </p>
+              <p key={i}>• {line}</p>
             ))}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -658,8 +709,8 @@ export default function WorldPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-64 items-center justify-center">
-          <Loader2 className="h-7 w-7 animate-spin text-[#244B3C]" />
+        <div className="flex h-[calc(100vh-80px)] items-center justify-center bg-[#5B8E3E]">
+          <Loader2 className="h-7 w-7 animate-spin text-[#FFFDF9]" />
         </div>
       }
     >

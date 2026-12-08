@@ -7,6 +7,7 @@ import { Task } from '../models/Task';
 import { WalletTransaction } from '../models/WalletTransaction';
 import { WorldObject } from '../models/WorldObject';
 import { getConsistencyOverview } from '../services/consistencyService';
+import { generateProductivityIntelligence } from '../services/productivityIntelligenceService';
 import { ensureWallet } from '../services/rewardService';
 import { getFullWorldState } from '../services/worldService';
 import { endOfDay, getDayKey, startOfDay } from '../utils/appHelpers';
@@ -237,6 +238,19 @@ export async function getDashboardSummary(req: AuthRequest, res: Response, next:
       world: worldState.world,
       worldObjects: worldState.objects,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getProductivityIntelligence(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) {
+  try {
+    const intelligence = await generateProductivityIntelligence(req.userId!);
+    res.json({ success: true, ...intelligence });
   } catch (err) {
     next(err);
   }

@@ -5,6 +5,7 @@ import {
   completeRecoveryMission,
   getConsistencyOverview,
   simulateMissedDays,
+  submitDailyCheckIn,
 } from '../services/consistencyService';
 
 export async function getConsistency(req: AuthRequest, res: Response, next: NextFunction) {
@@ -59,6 +60,26 @@ export async function handleCompleteRecovery(
     res.json({
       success: true,
       message: `Recovery mission completed! Restored energy and earned ${result.coinsAwarded} coins.`,
+      ...result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function handleDailyCheckIn(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    const result = await submitDailyCheckIn({
+      userId: req.userId!,
+      energyLevel: req.body.energyLevel,
+      sleepHours: req.body.sleepHours,
+      stressLevel: req.body.stressLevel,
+      workloadLevel: req.body.workloadLevel,
+      checkInNote: req.body.checkInNote,
+    });
+    res.json({
+      success: true,
+      message: 'Daily energy check-in recorded.',
       ...result,
     });
   } catch (err) {

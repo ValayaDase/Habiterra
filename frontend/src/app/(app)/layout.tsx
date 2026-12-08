@@ -329,7 +329,13 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main
+          className={
+            pathname === '/world'
+              ? 'flex-1 w-full min-w-0 p-0 overflow-hidden'
+              : 'flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto'
+          }
+        >
           {children}
         </main>
       </div>

@@ -35,6 +35,14 @@ export interface IWorld extends Document {
   energy: number;
   consistencyScore: number;
   streakDays: number;
+  lifetimeProductiveDays: number;
+  claimedMilestones: number[];
+  milestoneHistory: Array<{
+    days: number;
+    rewardSlug: string;
+    rewardName: string;
+    unlockedAt: Date;
+  }>;
   lastActiveDate: string;
   missedDaysCount: number;
   recoveryModeActive: boolean;
@@ -72,6 +80,19 @@ const worldSchema = new Schema<IWorld>(
     energy: { type: Number, default: 78, min: 0, max: 100 },
     consistencyScore: { type: Number, default: 72, min: 0, max: 100 },
     streakDays: { type: Number, default: 1, min: 0 },
+    lifetimeProductiveDays: { type: Number, default: 1, min: 0 },
+    claimedMilestones: { type: [Number], default: [] },
+    milestoneHistory: {
+      type: [
+        {
+          days: { type: Number, required: true },
+          rewardSlug: { type: String, required: true },
+          rewardName: { type: String, required: true },
+          unlockedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
     lastActiveDate: { type: String, default: '' },
     missedDaysCount: { type: Number, default: 0, min: 0 },
     recoveryModeActive: { type: Boolean, default: false },

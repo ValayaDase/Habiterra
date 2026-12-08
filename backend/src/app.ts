@@ -15,6 +15,7 @@ import {
   aiRouter,
   analyticsRouter,
   consistencyRouter,
+  learningRouter,
   recoveryRouter,
 } from './routes/insightsRoutes';
 import { focusRouter, taskRouter } from './routes/productivityRoutes';
@@ -70,6 +71,7 @@ export function createApp() {
   app.use('/api/consistency', consistencyRouter);
   app.use('/api/recovery', recoveryRouter);
   app.use('/api/analytics', analyticsRouter);
+  app.use('/api/learning', learningRouter);
   app.use('/api/ai', aiRouter);
 
   app.use(notFoundHandler);

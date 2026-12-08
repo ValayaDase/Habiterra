@@ -52,7 +52,7 @@ export async function getWalletTransactions(req: AuthRequest, res: Response, nex
 export async function listMarketplace(req: AuthRequest, res: Response, next: NextFunction) {
   try {
     const { category, search, maxPrice, sort } = req.query;
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = { isMilestoneExclusive: { $ne: true } };
     if (category && category !== 'All') filter.category = category;
     if (maxPrice && Number(maxPrice) > 0) filter.price = { $lte: Number(maxPrice) };
     if (typeof search === 'string' && search.trim()) {
@@ -99,6 +99,13 @@ export async function purchaseMarketplaceItem(
     const item = await MarketplaceItem.findOne({ slug: itemSlug });
     if (!item) {
       throw new AppError('Marketplace item not found', 404, 'ITEM_NOT_FOUND');
+    }
+    if (item.isMilestoneExclusive) {
+      throw new AppError(
+        'This exclusive landmark can only be unlocked permanently via consistency streak milestones.',
+        403,
+        'MILESTONE_EXCLUSIVE'
+      );
     }
 
     const world = await World.findOne({ userId });

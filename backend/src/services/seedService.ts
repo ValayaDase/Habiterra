@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { ConsistencyLog } from '../models/ConsistencyLog';
 import { FocusSession } from '../models/FocusSession';
 import { InventoryItem } from '../models/InventoryItem';
+import { LearningTopic } from '../models/LearningTopic';
 import { MarketplaceItem } from '../models/MarketplaceItem';
 import { Task } from '../models/Task';
 import { User } from '../models/User';
@@ -683,9 +684,95 @@ export const MARKETPLACE_SEED_ITEMS = [
     serviceCapacity: 3,
     happinessContribution: 3,
     unlockCondition: 'Place anywhere in your village',
+    isMilestoneExclusive: false,
     minCityLevel: 1,
     minConsistencyScore: 0,
     sortOrder: 33,
+  },
+  // Permanent Consistency Milestone Rewards (unlocked at 15, 30, 60, 100-day streaks)
+  {
+    slug: 'exclusive-cottage',
+    name: 'Exclusive Cottage',
+    description: 'Permanent 15-day streak milestone cottage with rose shingles and cozy yard.',
+    category: 'Residential',
+    price: 0,
+    rarity: 'rare',
+    spriteKey: 'exclusive-cottage',
+    width: 2,
+    height: 2,
+    rotatable: true,
+    isRoad: false,
+    requiresRoadAccess: true,
+    serviceCapacity: 18,
+    happinessContribution: 20,
+    unlockCondition: 'Unlocked permanently at 15-day streak',
+    isMilestoneExclusive: true,
+    minCityLevel: 1,
+    minConsistencyScore: 0,
+    sortOrder: 34,
+  },
+  {
+    slug: 'grand-library',
+    name: 'Grand Library',
+    description: 'Permanent 30-day streak landmark raising town education and mastery.',
+    category: 'Education',
+    price: 0,
+    rarity: 'epic',
+    spriteKey: 'grand-library',
+    width: 3,
+    height: 2,
+    rotatable: true,
+    isRoad: false,
+    requiresRoadAccess: true,
+    serviceCapacity: 48,
+    happinessContribution: 26,
+    unlockCondition: 'Unlocked permanently at 30-day streak',
+    isMilestoneExclusive: true,
+    minCityLevel: 1,
+    minConsistencyScore: 0,
+    sortOrder: 35,
+  },
+  {
+    slug: 'royal-garden',
+    name: 'Royal Garden',
+    description: 'Permanent 60-day streak sanctuary with marble fountain and cherry groves.',
+    category: 'Nature',
+    price: 0,
+    rarity: 'epic',
+    spriteKey: 'royal-garden',
+    width: 2,
+    height: 2,
+    rotatable: false,
+    isRoad: false,
+    requiresRoadAccess: false,
+    serviceCapacity: 36,
+    happinessContribution: 28,
+    unlockCondition: 'Unlocked permanently at 60-day streak',
+    isMilestoneExclusive: true,
+    minCityLevel: 1,
+    minConsistencyScore: 0,
+    sortOrder: 36,
+  },
+  {
+    slug: 'grand-castle',
+    name: 'Grand Castle',
+    description: 'Permanent 100-day streak citadel — the crowning monument of consistent mastery.',
+    category: 'Recreation',
+    price: 0,
+    rarity: 'epic',
+    spriteKey: 'grand-castle',
+    width: 3,
+    height: 2,
+    rotatable: true,
+    isRoad: false,
+    requiresRoadAccess: true,
+    serviceCapacity: 60,
+    happinessContribution: 35,
+    unlockCondition: 'Unlocked permanently at 100-day streak',
+    isMilestoneExclusive: true,
+    minCityLevel: 1,
+    minConsistencyScore: 0,
+    sortOrder: 37,
   },
 ] as const;
 
@@ -956,8 +1043,50 @@ export async function seedDemoStudentIfMissing(): Promise<void> {
         consistencyScore: Math.min(92, 74 + (6 - i) * 2),
         energy: Math.min(94, 78 + (6 - i) * 2),
         islandHealth: i <= 2 ? 'flourishing' : 'steady',
+        productiveDayQualified: true,
+        energyLevel: 4,
+        sleepHours: 7.5,
+        stressLevel: 2,
+        workloadLevel: 3,
         note: 'Steady study rhythm',
       });
+    }
+
+    const existingTopics = await LearningTopic.countDocuments({ userId: user._id });
+    if (existingTopics === 0) {
+      await LearningTopic.create([
+        {
+          userId: user._id,
+          subject: 'DSA',
+          topic: 'Graph BFS & Dijkstra Shortest Path',
+          notes: 'Use min-heap priority queue for non-negative edge weights.',
+          masteryScore: 76,
+          flashcards: [
+            {
+              front: 'Time complexity of Dijkstra with binary heap?',
+              back: 'O((V + E) log V)',
+              repetitions: 2,
+              intervalDays: 6,
+              easeFactor: 2.5,
+              nextReviewAt: now,
+              lastQuality: 4,
+            },
+            {
+              front: 'When does BFS guarantee shortest path?',
+              back: 'In unweighted graphs (all edges have equal weight 1).',
+              repetitions: 3,
+              intervalDays: 14,
+              easeFactor: 2.6,
+              nextReviewAt: makeDaysAgo(-3),
+              lastQuality: 5,
+            },
+          ],
+          quizAttempts: [
+            { quizType: 'immediate', scorePercent: 90, totalQuestions: 10, correctCount: 9, takenAt: makeDaysAgo(3) },
+            { quizType: 'delayed', scorePercent: 70, totalQuestions: 10, correctCount: 7, takenAt: makeDaysAgo(1) },
+          ],
+        },
+      ]);
     }
   }
 }

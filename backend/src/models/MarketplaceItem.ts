@@ -27,6 +27,7 @@ export interface IMarketplaceItem extends Document {
   serviceCapacity: number;
   happinessContribution: number;
   unlockCondition: string;
+  isMilestoneExclusive: boolean;
   minCityLevel: number;
   minConsistencyScore: number;
   sortOrder: number;
@@ -68,6 +69,7 @@ const marketplaceItemSchema = new Schema<IMarketplaceItem>(
     serviceCapacity: { type: Number, default: 0, min: 0 },
     happinessContribution: { type: Number, default: 5, min: 0 },
     unlockCondition: { type: String, default: 'Available from day one' },
+    isMilestoneExclusive: { type: Boolean, default: false },
     minCityLevel: { type: Number, default: 1, min: 1 },
     minConsistencyScore: { type: Number, default: 0, min: 0, max: 100 },
     sortOrder: { type: Number, default: 0 },

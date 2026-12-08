@@ -8,23 +8,39 @@ import {
   startFocusSession,
 } from '../controllers/focusController';
 import {
+  approveSubtasks,
+  applySchedule,
   completeTask,
   createTask,
+  decomposeTask,
   deleteTask,
   listTasks,
+  postponeTask,
+  proposeSchedule,
   updateTask,
 } from '../controllers/taskController';
 import { requireAuth } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
-import { createTaskSchema, startFocusSchema, updateTaskSchema } from '../validators/schemas';
+import {
+  applyScheduleSchema,
+  approveSubtasksSchema,
+  createTaskSchema,
+  startFocusSchema,
+  updateTaskSchema,
+} from '../validators/schemas';
 
 export const taskRouter = Router();
 taskRouter.use(requireAuth);
 taskRouter.get('/', listTasks);
 taskRouter.post('/', validateBody(createTaskSchema), createTask);
+taskRouter.post('/schedule/propose', proposeSchedule);
+taskRouter.post('/schedule/apply', validateBody(applyScheduleSchema), applySchedule);
 taskRouter.patch('/:id', validateBody(updateTaskSchema), updateTask);
 taskRouter.delete('/:id', deleteTask);
 taskRouter.post('/:id/complete', completeTask);
+taskRouter.post('/:id/postpone', postponeTask);
+taskRouter.post('/:id/decompose', decomposeTask);
+taskRouter.post('/:id/subtasks/approve', validateBody(approveSubtasksSchema), approveSubtasks);
 
 export const focusRouter = Router();
 focusRouter.use(requireAuth);

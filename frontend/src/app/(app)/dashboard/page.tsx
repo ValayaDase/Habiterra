@@ -367,7 +367,7 @@ export default function DashboardPage() {
             </Link>
           </div>
 
-          <CozyWorldCanvas world={data.world} objects={data.worldObjects} zoom={0.5} />
+          <CozyWorldCanvas world={data.world} objects={data.worldObjects} zoom={0.98} />
           {data.world.cityMetrics?.recommendations?.[0] && (
             <p className="mt-3 rounded-2xl bg-[#F7F1E8] px-3.5 py-2 text-xs text-[#594536]">
               <strong>City Tip:</strong> {data.world.cityMetrics.recommendations[0]}

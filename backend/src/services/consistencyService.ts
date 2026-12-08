@@ -1,19 +1,86 @@
 import { Types } from 'mongoose';
 import { ConsistencyLog } from '../models/ConsistencyLog';
 import { FocusSession } from '../models/FocusSession';
+import { InventoryItem } from '../models/InventoryItem';
+import { MarketplaceItem } from '../models/MarketplaceItem';
 import { RecoveryMission } from '../models/RecoveryMission';
 import { Task } from '../models/Task';
-import { World, IslandHealth } from '../models/World';
-import { AppError, daysBetween, getDayKey, startOfDay, endOfDay } from '../utils/appHelpers';
+import { IWorld, IslandHealth } from '../models/World';
+import { AppError, daysBetween, getDayKey, startOfDay } from '../utils/appHelpers';
 import { creditCoins, REWARD_CONFIG, unlockAchievement } from './rewardService';
 import { initializeStarterWorld } from './worldService';
 
-function computeIslandHealth(energy: number, recoveryModeActive: boolean, score: number): IslandHealth {
+export const STREAK_MILESTONES = [
+  { days: 15, slug: 'exclusive-cottage', name: 'Exclusive Cottage', badge: '15-Day Streak' },
+  { days: 30, slug: 'grand-library', name: 'Grand Library', badge: '30-Day Streak' },
+  { days: 60, slug: 'royal-garden', name: 'Royal Garden', badge: '60-Day Streak' },
+  { days: 100, slug: 'grand-castle', name: 'Grand Castle', badge: '100-Day Streak' },
+] as const;
+
+function computeIslandHealth(
+  energy: number,
+  recoveryModeActive: boolean,
+  score: number
+): IslandHealth {
   if (recoveryModeActive && energy < 55) return 'slowed';
   if (recoveryModeActive && energy >= 55) return 'recovering';
   if (energy >= 80 && score >= 75) return 'flourishing';
   if (energy <= 45 || score < 45) return 'slowed';
   return 'steady';
+}
+
+export async function evaluateConsistencyMilestones(
+  userId: string | Types.ObjectId,
+  world: IWorld
+) {
+  const unlockedNow: Array<{ days: number; rewardSlug: string; rewardName: string }> = [];
+  const claimed = new Set(world.claimedMilestones || []);
+
+  for (const m of STREAK_MILESTONES) {
+    if (world.streakDays >= m.days && !claimed.has(m.days)) {
+      const item = await MarketplaceItem.findOne({ slug: m.slug });
+      if (item) {
+        await InventoryItem.findOneAndUpdate(
+          { userId, itemSlug: item.slug },
+          {
+            $setOnInsert: {
+              userId,
+              itemId: item._id,
+              itemSlug: item.slug,
+              quantityPlaced: 0,
+            },
+            $inc: { quantityOwned: 1 },
+            $set: { lastAcquiredAt: new Date() },
+          },
+          { upsert: true, returnDocument: 'after' }
+        );
+      }
+
+      claimed.add(m.days);
+      world.claimedMilestones = Array.from(claimed).sort((a, b) => a - b);
+      world.milestoneHistory.push({
+        days: m.days,
+        rewardSlug: m.slug,
+        rewardName: m.name,
+        unlockedAt: new Date(),
+      });
+      unlockedNow.push({ days: m.days, rewardSlug: m.slug, rewardName: m.name });
+
+      await unlockAchievement({
+        userId,
+        key: `streak_milestone_${m.days}`,
+        title: `${m.days}-Day Milestone: ${m.name}`,
+        description: `Unlocked permanent ${m.name} reward after ${m.days} consecutive productive days.`,
+        badgeColor: 'pink',
+        coinsAwarded: m.days * 2,
+      });
+    }
+  }
+
+  if (unlockedNow.length > 0) {
+    await world.save();
+  }
+  return unlockedNow;
 }
 
 export async function generateRecoveryMissionsIfNeeded(userId: string | Types.ObjectId) {
@@ -22,7 +89,7 @@ export async function generateRecoveryMissionsIfNeeded(userId: string | Types.Ob
     return existingActive;
   }
 
-  const missions = await RecoveryMission.create([
+  return RecoveryMission.create([
     {
       userId,
       title: '10-Minute Gentle Focus',
@@ -68,8 +135,6 @@ export async function generateRecoveryMissionsIfNeeded(userId: string | Types.Ob
       status: 'active',
     },
   ]);
-
-  return missions;
 }
 
 export async function evaluateConsistency(userId: string | Types.ObjectId) {
@@ -77,12 +142,10 @@ export async function evaluateConsistency(userId: string | Types.ObjectId) {
   const today = new Date();
   const todayKey = getDayKey(today);
 
-  // Check inactivity gap since lastActiveDate
   if (world.lastActiveDate && world.lastActiveDate !== todayKey) {
     const lastDate = new Date(`${world.lastActiveDate}T00:00:00`);
     const gap = daysBetween(lastDate, today);
     if (gap === 1) {
-      // One missed day: growth pauses gently
       world.missedDaysCount = Math.max(world.missedDaysCount, 1);
     } else if (gap >= 2) {
       const penaltyDays = Math.min(gap - 1, 5);
@@ -116,23 +179,28 @@ export async function recordPositiveActivity(params: {
   userId: string | Types.ObjectId;
   type: 'task' | 'focus' | 'recovery';
   minutes?: number;
+  qualifiesForStreak?: boolean;
 }) {
-  const { userId, type, minutes = 0 } = params;
+  const { userId, type, minutes = 0, qualifiesForStreak = true } = params;
   const world = await initializeStarterWorld(userId);
   const todayKey = getDayKey();
 
-  const isNewActiveDay = world.lastActiveDate !== todayKey;
-  if (isNewActiveDay) {
-    if (world.lastActiveDate) {
+  const existingTodayLog = await ConsistencyLog.findOne({ userId, dateKey: todayKey });
+  const alreadyQualifiedToday = Boolean(existingTodayLog?.productiveDayQualified);
+
+  // Meaningful productive day check: planned priority/meaningful task OR >=10m focus OR recovery
+  const qualifiesNow =
+    qualifiesForStreak &&
+    (type === 'task' || type === 'recovery' || (type === 'focus' && minutes >= 10));
+
+  if (qualifiesNow && !alreadyQualifiedToday) {
+    if (world.lastActiveDate && world.lastActiveDate !== todayKey) {
       const gap = daysBetween(new Date(`${world.lastActiveDate}T00:00:00`), new Date());
-      if (gap <= 1) {
-        world.streakDays += 1;
-      } else {
-        world.streakDays = 1;
-      }
+      world.streakDays = gap <= 1 ? world.streakDays + 1 : 1;
     } else {
       world.streakDays = Math.max(1, world.streakDays);
     }
+    world.lifetimeProductiveDays = (world.lifetimeProductiveDays || 0) + 1;
     world.lastActiveDate = todayKey;
     world.missedDaysCount = 0;
   }
@@ -154,7 +222,6 @@ export async function recordPositiveActivity(params: {
   );
   await world.save();
 
-  // Upsert today's ConsistencyLog
   await ConsistencyLog.findOneAndUpdate(
     { userId, dateKey: todayKey },
     {
@@ -167,12 +234,12 @@ export async function recordPositiveActivity(params: {
         consistencyScore: world.consistencyScore,
         energy: world.energy,
         islandHealth: world.islandHealth,
+        ...(qualifiesNow ? { productiveDayQualified: true } : {}),
       },
     },
     { upsert: true, returnDocument: 'after' }
   );
 
-  // Check 7-day streak milestone
   if (world.streakDays >= 7) {
     await unlockAchievement({
       userId,
@@ -184,13 +251,15 @@ export async function recordPositiveActivity(params: {
     });
   }
 
-  // Check daily goal completion bonus (3+ tasks completed today)
+  // Evaluate 15 / 30 / 60 / 100-day permanent milestone rewards
+  await evaluateConsistencyMilestones(userId, world);
+
+  // Daily goal bonus (3+ tasks completed today)
   const todayCompletedTasks = await Task.countDocuments({
     userId,
     status: 'completed',
-    completedAt: { $gte: startOfDay(), $lte: endOfDay() },
+    completedAt: { $gte: startOfDay() },
   });
-
   if (todayCompletedTasks >= 3) {
     await creditCoins({
       userId,
@@ -205,6 +274,75 @@ export async function recordPositiveActivity(params: {
   }
 
   return world;
+}
+
+export function buildEnergyRecommendations(input: {
+  energyLevel?: number;
+  sleepHours?: number;
+  stressLevel?: number;
+  workloadLevel?: number;
+}) {
+  const recs: string[] = [];
+  let suggestedMode: 'rest' | 'light' | 'balanced' | 'deep' = 'balanced';
+
+  const energy = input.energyLevel ?? 3;
+  const sleep = input.sleepHours ?? 7;
+  const stress = input.stressLevel ?? 2;
+  const workload = input.workloadLevel ?? 3;
+
+  if (energy <= 2 || sleep < 6) {
+    suggestedMode = 'rest';
+    recs.push('Consider a gentle recovery day: cap focus blocks to 15 minutes with longer breaks.');
+    recs.push('Defer non-urgent low-priority tasks — resting preserves long-term consistency.');
+  } else if (stress >= 4 || workload >= 4) {
+    suggestedMode = 'light';
+    recs.push('Take a 10-minute screen-free break after every 25-minute sprint.');
+    recs.push('Break large commitments into small subtasks so progress stays calm and manageable.');
+  } else if (energy >= 4 && stress <= 2) {
+    suggestedMode = 'deep';
+    recs.push('Great energy today — tackle your highest-priority task first during your peak window.');
+  } else {
+    recs.push('Steady energy: stick to 25-minute blocks and a clear stopping time tonight.');
+  }
+
+  return { suggestedMode, recommendations: recs };
+}
+
+export async function submitDailyCheckIn(params: {
+  userId: string | Types.ObjectId;
+  energyLevel: number;
+  sleepHours: number;
+  stressLevel: number;
+  workloadLevel: number;
+  checkInNote?: string;
+}) {
+  const todayKey = getDayKey();
+  const world = await initializeStarterWorld(params.userId);
+
+  const log = await ConsistencyLog.findOneAndUpdate(
+    { userId: params.userId, dateKey: todayKey },
+    {
+      $set: {
+        energyLevel: params.energyLevel,
+        sleepHours: params.sleepHours,
+        stressLevel: params.stressLevel,
+        workloadLevel: params.workloadLevel,
+        checkInNote: params.checkInNote?.trim() || '',
+        consistencyScore: world.consistencyScore,
+        energy: world.energy,
+        islandHealth: world.islandHealth,
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+
+  // If user reports severe fatigue or high stress, gently offer recovery missions without deducting rewards!
+  const guidance = buildEnergyRecommendations(params);
+  if (guidance.suggestedMode === 'rest') {
+    await generateRecoveryMissionsIfNeeded(params.userId);
+  }
+
+  return { log, guidance };
 }
 
 export async function simulateMissedDays(userId: string | Types.ObjectId, days = 3) {
@@ -293,6 +431,7 @@ export async function completeRecoveryMission(params: {
         consistencyScore: world.consistencyScore,
         energy: world.energy,
         islandHealth: world.islandHealth,
+        productiveDayQualified: true,
         note: `Completed recovery mission: ${mission.title}`,
       },
     },
@@ -303,7 +442,7 @@ export async function completeRecoveryMission(params: {
     userId,
     key: 'gentle_return',
     title: 'Begin Again',
-    description: 'Completed a recovery mission and restored life to your island.',
+    description: 'Completed a recovery mission and restored life to your town.',
     badgeColor: 'sage',
     coinsAwarded: 20,
   });
@@ -343,14 +482,36 @@ export async function getConsistencyOverview(userId: string | Types.ObjectId) {
   ]);
 
   const weeklyFocusMinutes = focusWeek.reduce((sum, s) => sum + (s.actualMinutes || 0), 0);
+  const todayKey = getDayKey();
+  const todayLog = logs.find((l) => l.dateKey === todayKey) || null;
+  const checkInGuidance = todayLog?.energyLevel
+    ? buildEnergyRecommendations({
+        energyLevel: todayLog.energyLevel,
+        sleepHours: todayLog.sleepHours,
+        stressLevel: todayLog.stressLevel,
+        workloadLevel: todayLog.workloadLevel,
+      })
+    : null;
+
+  const milestones = STREAK_MILESTONES.map((m) => ({
+    ...m,
+    unlocked: (world.claimedMilestones || []).includes(m.days),
+    progressPercent: Math.min(100, Math.round((world.streakDays / m.days) * 100)),
+  }));
 
   return {
     score: world.consistencyScore,
     energy: world.energy,
     streakDays: world.streakDays,
+    lifetimeProductiveDays: world.lifetimeProductiveDays || world.streakDays,
+    claimedMilestones: world.claimedMilestones || [],
+    milestoneHistory: world.milestoneHistory || [],
+    milestones,
     missedDaysCount: world.missedDaysCount,
     islandHealth: world.islandHealth,
     recoveryModeActive: world.recoveryModeActive,
+    todayCheckIn: todayLog,
+    checkInGuidance,
     weeklySummary: {
       tasksCompleted: completedWeek,
       tasksMissed: missedWeek,

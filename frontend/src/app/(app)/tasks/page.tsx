@@ -4,10 +4,15 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar as CalendarIcon,
+  CalendarClock,
   CheckCircle2,
   Circle,
   Clock,
   Edit3,
+  GitBranch,
+  Layers,
+  Loader2,
+  Lock,
   Plus,
   Repeat,
   Search,
@@ -17,7 +22,13 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/components/providers/AppProviders';
 import { extractApiError, tasksApi } from '@/lib/api';
-import type { TaskCategory, TaskItem, TaskPriority } from '@/types/habiterra';
+import type {
+  ProposedScheduleBlock,
+  SubtaskSuggestion,
+  TaskCategory,
+  TaskItem,
+  TaskPriority,
+} from '@/types/habiterra';
 
 const CATEGORIES: Array<'All' | TaskCategory> = [
   'All',
@@ -35,6 +46,7 @@ const VIEWS = [
   { id: 'upcoming', label: 'Upcoming' },
   { id: 'completed', label: 'Completed' },
   { id: 'calendar', label: 'Calendar' },
+  { id: 'schedule', label: 'Smart Schedule' },
 ] as const;
 
 export default function TasksPage() {
@@ -45,17 +57,31 @@ export default function TasksPage() {
   const [category, setCategory] = useState<'All' | TaskCategory>('All');
   const [priorityFilter, setPriorityFilter] = useState<'All' | TaskPriority>('All');
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState('dueDate');
+  const [sort, setSort] = useState('smart');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
   const [deleteConfirmTask, setDeleteConfirmTask] = useState<TaskItem | null>(null);
+
+  // AI Task Decomposition Review Modal
+  const [decomposeParent, setDecomposeParent] = useState<{ id: string; title: string; source: string } | null>(null);
+  const [draftSubtasks, setDraftSubtasks] = useState<SubtaskSuggestion[]>([]);
+
+  // Smart Schedule Proposal State
+  const [scheduleProposal, setScheduleProposal] = useState<{
+    blocks: ProposedScheduleBlock[];
+    unscheduled: Array<{ taskId: string; title: string; reason: string }>;
+    totalScheduledMinutes: number;
+    availableBudgetMinutes: number;
+  } | null>(null);
 
   // Form fields
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [formCategory, setFormCategory] = useState<TaskCategory>('Academics');
   const [formPriority, setFormPriority] = useState<TaskPriority>('medium');
+  const [userPriorityOverride, setUserPriorityOverride] = useState(false);
+  const [dependsOnTaskId, setDependsOnTaskId] = useState('');
   const [dueDate, setDueDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [estimatedMinutes, setEstimatedMinutes] = useState(30);
   const [isRecurring, setIsRecurring] = useState(false);
@@ -66,7 +92,7 @@ export default function TasksPage() {
     queryKey: ['tasks', view, category, priorityFilter, search, sort],
     queryFn: () =>
       tasksApi.list({
-        view: view === 'calendar' ? 'all' : view,
+        view: view === 'calendar' || view === 'schedule' ? 'all' : view,
         category,
         priority: priorityFilter,
         search,
@@ -79,6 +105,7 @@ export default function TasksPage() {
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     queryClient.invalidateQueries({ queryKey: ['wallet'] });
     queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
+    queryClient.invalidateQueries({ queryKey: ['analytics-intelligence'] });
   };
 
   const createMutation = useMutation({
@@ -114,6 +141,65 @@ export default function TasksPage() {
     onError: (err) => pushToast(extractApiError(err), 'error'),
   });
 
+  const postponeMutation = useMutation({
+    mutationFn: (id: string) => tasksApi.postpone(id, 1),
+    onSuccess: (res) => {
+      invalidateAll();
+      pushToast(res.message, 'info');
+    },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+
+  const decomposeMutation = useMutation({
+    mutationFn: (id: string) => tasksApi.decompose(id),
+    onSuccess: (res) => {
+      setDecomposeParent({ id: res.parentTaskId, title: res.parentTitle, source: res.source });
+      setDraftSubtasks(res.subtasks);
+    },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+
+  const approveSubtasksMutation = useMutation({
+    mutationFn: () => tasksApi.approveSubtasks(decomposeParent!.id, draftSubtasks),
+    onSuccess: (res) => {
+      invalidateAll();
+      setDecomposeParent(null);
+      setDraftSubtasks([]);
+      pushToast(res.message);
+    },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+
+  const proposeScheduleMutation = useMutation({
+    mutationFn: () => tasksApi.proposeSchedule(),
+    onSuccess: (res) => {
+      setScheduleProposal({
+        blocks: res.blocks,
+        unscheduled: res.unscheduled,
+        totalScheduledMinutes: res.totalScheduledMinutes,
+        availableBudgetMinutes: res.availableBudgetMinutes,
+      });
+    },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+
+  const applyScheduleMutation = useMutation({
+    mutationFn: () =>
+      tasksApi.applySchedule(
+        (scheduleProposal?.blocks || []).map((b) => ({
+          taskId: b.taskId,
+          scheduledStart: b.scheduledStart,
+          scheduledEnd: b.scheduledEnd,
+        }))
+      ),
+    onSuccess: (res) => {
+      invalidateAll();
+      setScheduleProposal(null);
+      pushToast(res.message);
+    },
+    onError: (err) => pushToast(extractApiError(err), 'error'),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: tasksApi.delete,
     onSuccess: () => {
@@ -130,6 +216,8 @@ export default function TasksPage() {
     setDescription('');
     setFormCategory('Academics');
     setFormPriority('medium');
+    setUserPriorityOverride(false);
+    setDependsOnTaskId('');
     setDueDate(new Date().toISOString().slice(0, 10));
     setEstimatedMinutes(30);
     setIsRecurring(false);
@@ -144,6 +232,8 @@ export default function TasksPage() {
     setDescription(task.description);
     setFormCategory(task.category);
     setFormPriority(task.priority);
+    setUserPriorityOverride(Boolean(task.userPriorityOverride));
+    setDependsOnTaskId(task.dependsOnTaskId || '');
     setDueDate(new Date(task.dueDate).toISOString().slice(0, 10));
     setEstimatedMinutes(task.estimatedMinutes);
     setIsRecurring(task.isRecurring);
@@ -161,6 +251,8 @@ export default function TasksPage() {
       description,
       category: formCategory,
       priority: formPriority,
+      userPriorityOverride,
+      dependsOnTaskId: dependsOnTaskId || null,
       dueDate: new Date(`${dueDate}T12:00:00`).toISOString(),
       estimatedMinutes: Number(estimatedMinutes),
       isRecurring,
@@ -189,6 +281,7 @@ export default function TasksPage() {
   }, [tasksQuery.data]);
 
   const tasks = tasksQuery.data || [];
+  const pendingOptions = tasks.filter((t) => t.status === 'pending' && t._id !== editingTask?._id);
 
   return (
     <div className="space-y-6">
@@ -199,7 +292,12 @@ export default function TasksPage() {
             {VIEWS.map((v) => (
               <button
                 key={v.id}
-                onClick={() => setView(v.id)}
+                onClick={() => {
+                  setView(v.id);
+                  if (v.id === 'schedule' && !scheduleProposal) {
+                    proposeScheduleMutation.mutate();
+                  }
+                }}
                 className={`rounded-full px-4 py-2 text-xs font-bold transition cursor-pointer ${
                   view === v.id
                     ? 'bg-[#244B3C] text-[#FFFDF9]'
@@ -220,61 +318,165 @@ export default function TasksPage() {
           </button>
         </div>
 
-        {/* Search & Filters */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="relative">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#907B67]" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search tasks..."
-              className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] pl-10 pr-4 py-2.5 text-sm"
-            />
+        {view !== 'schedule' && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#907B67]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search tasks..."
+                className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] pl-10 pr-4 py-2.5 text-sm"
+              />
+            </div>
+
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as 'All' | TaskCategory)}
+              className="rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
+            >
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  Category: {c}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as 'All' | TaskPriority)}
+              className="rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
+            >
+              <option value="All">Priority: All</option>
+              <option value="high">High Priority</option>
+              <option value="medium">Medium Priority</option>
+              <option value="low">Low Priority</option>
+            </select>
+
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              className="rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
+            >
+              <option value="smart">Sort: Smart Priority Engine</option>
+              <option value="dueDate">Sort: Due Date</option>
+              <option value="duration">Sort: Longest Duration</option>
+              <option value="newest">Sort: Recently Created</option>
+            </select>
           </div>
-
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as 'All' | TaskCategory)}
-            className="rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                Category: {c}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={priorityFilter}
-            onChange={(e) => setPriorityFilter(e.target.value as 'All' | TaskPriority)}
-            className="rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
-          >
-            <option value="All">Priority: All</option>
-            <option value="high">High Priority</option>
-            <option value="medium">Medium Priority</option>
-            <option value="low">Low Priority</option>
-          </select>
-
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-            className="rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
-          >
-            <option value="dueDate">Sort: Due Date</option>
-            <option value="priority">Sort: Priority</option>
-            <option value="duration">Sort: Longest Duration</option>
-            <option value="newest">Sort: Recently Created</option>
-          </select>
-        </div>
+        )}
       </div>
 
-      {/* Task List or Calendar View */}
-      {tasks.length === 0 ? (
+      {/* Smart Schedule Sub-Tab */}
+      {view === 'schedule' ? (
+        <div className="habiterra-panel p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-[#244B3C] inline-flex items-center gap-2">
+                <CalendarClock className="h-5 w-5" />
+                Greedy Interval Smart Scheduler
+              </h2>
+              <p className="text-xs text-[#907B67]">
+                Respects your daily study availability, existing scheduled blocks, dependencies, and 10-minute breaks. Proposals require your approval.
+              </p>
+            </div>
+            <button
+              onClick={() => proposeScheduleMutation.mutate()}
+              disabled={proposeScheduleMutation.isPending}
+              className="inline-flex items-center gap-2 rounded-2xl bg-[#244B3C] px-4 py-2.5 text-xs font-bold text-[#FFFDF9] cursor-pointer"
+            >
+              {proposeScheduleMutation.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              Generate Proposed Schedule
+            </button>
+          </div>
+
+          {scheduleProposal && (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-[#F7F1E8] px-4 py-3 text-xs font-semibold text-[#594536] flex flex-wrap justify-between gap-2">
+                <span>
+                  Proposed Load: <strong>{scheduleProposal.totalScheduledMinutes} min</strong> /{' '}
+                  {scheduleProposal.availableBudgetMinutes} min daily study budget
+                </span>
+                <span>{scheduleProposal.blocks.length} conflict-free block(s)</span>
+              </div>
+
+              {scheduleProposal.blocks.length === 0 ? (
+                <p className="text-sm text-[#907B67]">
+                  No eligible unblocked tasks fit into today’s remaining schedule window.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {scheduleProposal.blocks.map((block) => (
+                    <div
+                      key={block.taskId}
+                      className="rounded-2xl border border-[#D6BFA5]/60 bg-[#FFFDF9] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full bg-[#244B3C] px-2.5 py-0.5 text-[11px] font-bold text-[#FFFDF9]">
+                            {new Date(block.scheduledStart).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}{' '}
+                            –{' '}
+                            {new Date(block.scheduledEnd).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          <span className="font-bold text-sm text-[#244B3C]">{block.title}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#907B67]">
+                          {block.durationMinutes}m + {block.breakMinutesAfter}m break · {block.reason}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-[#A8B9A0]/25 px-3 py-1 text-xs font-bold text-[#19392E]">
+                        Priority {block.priorityScore}
+                      </span>
+                    </div>
+                  ))}
+
+                  <div className="flex justify-end gap-3 pt-2">
+                    <button
+                      onClick={() => setScheduleProposal(null)}
+                      className="rounded-2xl border border-[#D6BFA5] px-4 py-2.5 text-xs font-bold text-[#594536]"
+                    >
+                      Discard Proposal
+                    </button>
+                    <button
+                      onClick={() => applyScheduleMutation.mutate()}
+                      disabled={applyScheduleMutation.isPending}
+                      className="rounded-2xl bg-[#244B3C] px-5 py-2.5 text-xs font-bold text-[#FFFDF9] cursor-pointer"
+                    >
+                      Approve & Apply Schedule
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {scheduleProposal.unscheduled.length > 0 && (
+                <div className="rounded-2xl bg-[#F3DEDC]/60 p-4 space-y-1.5 text-xs">
+                  <p className="font-bold text-[#594536]">Deferred / Excluded from Today’s Blocks:</p>
+                  {scheduleProposal.unscheduled.map((u) => (
+                    <p key={u.taskId} className="text-[#594536]">
+                      • <strong>{u.title}</strong> — {u.reason}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : tasks.length === 0 ? (
         <div className="habiterra-panel p-12 text-center space-y-3">
           <Sparkles className="mx-auto h-9 w-9 text-[#A8B9A0]" />
           <h3 className="text-lg font-bold text-[#244B3C]">No tasks match this view</h3>
           <p className="text-sm text-[#907B67]">
-            Create a realistic study commitment to earn coins and energize your island.
+            Create a realistic study commitment to earn coins and energize your town.
           </p>
           <button
             onClick={openNewModal}
@@ -347,6 +549,17 @@ export default function TasksPage() {
                       >
                         {task.title}
                       </h3>
+                      {!done && task.priorityScore !== undefined && (
+                        <span className="rounded-full bg-[#244B3C] px-2.5 py-0.5 text-[10px] font-bold text-[#FFFDF9]">
+                          Score {task.priorityScore}
+                        </span>
+                      )}
+                      {task.blockedByTitle && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F3DEDC] px-2.5 py-0.5 text-[10px] font-bold text-[#9b4444]">
+                          <Lock className="h-3 w-3" />
+                          Blocked by {task.blockedByTitle}
+                        </span>
+                      )}
                       {task.isProjectMilestone && (
                         <span className="rounded-full bg-[#F3DEDC] px-2.5 py-0.5 text-[10px] font-bold text-[#594536]">
                           Milestone (+50)
@@ -359,8 +572,13 @@ export default function TasksPage() {
                         </span>
                       )}
                     </div>
+                    {!done && task.priorityReason && (
+                      <p className="mt-1 text-[11px] font-medium text-[#244B3C]">
+                        {task.priorityReason}
+                      </p>
+                    )}
                     {task.description && (
-                      <p className="mt-1 text-xs text-[#907B67] line-clamp-2">
+                      <p className="mt-0.5 text-xs text-[#907B67] line-clamp-2">
                         {task.description}
                       </p>
                     )}
@@ -384,11 +602,40 @@ export default function TasksPage() {
                       <span className="text-[#907B67]">
                         Due {new Date(task.dueDate).toLocaleDateString()}
                       </span>
+                      {task.scheduledStart && (
+                        <span className="rounded-full bg-[#A8B9A0]/25 px-2.5 py-0.5 text-[11px] font-bold text-[#19392E]">
+                          Scheduled{' '}
+                          {new Date(task.scheduledStart).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                <div className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0">
+                  {!done && (
+                    <>
+                      <button
+                        onClick={() => decomposeMutation.mutate(task._id)}
+                        disabled={decomposeMutation.isPending}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#A8B9A0] bg-[#A8B9A0]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#19392E] hover:bg-[#A8B9A0]/30 cursor-pointer"
+                        title="Break into subtasks"
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        Break Down
+                      </button>
+                      <button
+                        onClick={() => postponeMutation.mutate(task._id)}
+                        className="rounded-xl border border-[#D6BFA5] px-2.5 py-1.5 text-[11px] font-semibold text-[#594536] hover:bg-[#F7F1E8] cursor-pointer"
+                        title="Postpone due date by 1 day"
+                      >
+                        +1d
+                      </button>
+                    </>
+                  )}
                   {done && task.coinsAwarded > 0 && (
                     <span className="rounded-full bg-[#A8B9A0]/30 px-3 py-1 text-xs font-bold text-[#19392E]">
                       +{task.coinsAwarded} coins
@@ -440,7 +687,7 @@ export default function TasksPage() {
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g., Implement Dijkstra’s Shortest Path"
+                  placeholder="e.g., Prepare for a Java full-stack interview"
                   className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-4 py-2.5 text-sm"
                 />
               </div>
@@ -481,7 +728,10 @@ export default function TasksPage() {
                   </label>
                   <select
                     value={formPriority}
-                    onChange={(e) => setFormPriority(e.target.value as TaskPriority)}
+                    onChange={(e) => {
+                      setFormPriority(e.target.value as TaskPriority);
+                      setUserPriorityOverride(true);
+                    }}
                     className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-2.5 text-sm"
                   >
                     <option value="low">Low</option>
@@ -489,6 +739,25 @@ export default function TasksPage() {
                     <option value="high">High</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#594536] mb-1 inline-flex items-center gap-1">
+                  <GitBranch className="h-3.5 w-3.5" />
+                  Prerequisite Dependency (Optional)
+                </label>
+                <select
+                  value={dependsOnTaskId}
+                  onChange={(e) => setDependsOnTaskId(e.target.value)}
+                  className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-2.5 text-sm"
+                >
+                  <option value="">No dependency</option>
+                  {pendingOptions.map((opt) => (
+                    <option key={opt._id} value={opt._id}>
+                      Requires: {opt.title}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -519,6 +788,16 @@ export default function TasksPage() {
               </div>
 
               <div className="flex flex-wrap gap-4 pt-1 text-xs font-semibold text-[#594536]">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={userPriorityOverride}
+                    onChange={(e) => setUserPriorityOverride(e.target.checked)}
+                    className="accent-[#244B3C]"
+                  />
+                  Override suggested priority
+                </label>
+
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -570,6 +849,86 @@ export default function TasksPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* AI Task Decomposition Review & Approval Modal */}
+      {decomposeParent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#19392E]/40 p-4 backdrop-blur-xs">
+          <div className="habiterra-panel w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="rounded-full bg-[#A8B9A0]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#19392E]">
+                  Review Subtasks ({decomposeParent.source})
+                </span>
+                <h3 className="mt-1 text-lg font-bold text-[#244B3C]">
+                  Break Down: “{decomposeParent.title}”
+                </h3>
+              </div>
+              <button
+                onClick={() => setDecomposeParent(null)}
+                className="rounded-full p-1.5 text-[#907B67] hover:bg-[#F7F1E8]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {draftSubtasks.map((sub, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl bg-[#F7F1E8] p-3 flex items-center gap-2.5"
+                >
+                  <input
+                    value={sub.title}
+                    onChange={(e) =>
+                      setDraftSubtasks((prev) =>
+                        prev.map((s, i) => (i === idx ? { ...s, title: e.target.value } : s))
+                      )
+                    }
+                    className="flex-1 rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-1.5 text-xs font-semibold"
+                  />
+                  <input
+                    type="number"
+                    min={5}
+                    max={180}
+                    value={sub.estimatedMinutes}
+                    onChange={(e) =>
+                      setDraftSubtasks((prev) =>
+                        prev.map((s, i) =>
+                          i === idx ? { ...s, estimatedMinutes: Number(e.target.value) || 20 } : s
+                        )
+                      )
+                    }
+                    className="w-16 rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] px-2 py-1.5 text-xs text-center"
+                  />
+                  <button
+                    onClick={() => setDraftSubtasks((prev) => prev.filter((_, i) => i !== idx))}
+                    className="rounded-lg p-1.5 text-[#9b4444] hover:bg-[#F3DEDC]"
+                    title="Remove subtask"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                onClick={() => setDecomposeParent(null)}
+                className="rounded-2xl border border-[#D6BFA5] px-4 py-2 text-xs font-semibold text-[#594536]"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={draftSubtasks.length === 0 || approveSubtasksMutation.isPending}
+                onClick={() => approveSubtasksMutation.mutate()}
+                className="rounded-2xl bg-[#244B3C] px-5 py-2 text-xs font-bold text-[#FFFDF9] cursor-pointer"
+              >
+                Approve & Add {draftSubtasks.length} Subtasks
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -227,29 +227,43 @@ function drawDoor(c, x, y, w = 8, h = 12) {
   c.px(x + w - 3, y + Math.floor(h / 2), PAL.windowGlow);
 }
 
-// 1. TERRAIN TILES (32x32)
+// 1. TERRAIN TILES (32x32) - Organic Stardew-style meadow without diagonal striping
+function hash2d(x, y, seed) {
+  let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
+  h = ((h ^ (h >> 13)) * 1274126177) | 0;
+  return ((h ^ (h >> 16)) >>> 0) % 100;
+}
+
 function genTerrain() {
   for (let v = 0; v < 4; v++) {
     const c = new PixelCanvas(32, 32);
     c.rect(0, 0, 32, 32, PAL.grassBase);
     for (let y = 0; y < 32; y++) {
       for (let x = 0; x < 32; x++) {
-        const n = (x * 17 + y * 31 + v * 11) % 19;
-        if (n === 0 || n === 5) c.px(x, y, PAL.grassMid);
-        if (n === 9) c.px(x, y, PAL.grassLight);
-        if (n === 14) c.px(x, y, PAL.grassDark);
+        const n = hash2d(x, y, v + 1);
+        if (n < 18) c.px(x, y, PAL.grassMid);
+        else if (n >= 18 && n < 24) c.px(x, y, PAL.grassLight);
+        else if (n >= 94) c.px(x, y, PAL.grassDark);
       }
     }
-    // Grass blade tufts
-    const tufts = v === 0 ? [[6, 8], [22, 19]] : v === 1 ? [[14, 10], [26, 25]] : [[9, 22], [20, 7]];
+    // Soft clover / grass blade tufts
+    const tufts =
+      v === 0
+        ? [[6, 9], [21, 20]]
+        : v === 1
+        ? [[13, 11], [25, 24]]
+        : [[8, 22], [20, 7]];
     for (const [tx, ty] of tufts) {
       c.px(tx, ty, PAL.grassDark);
       c.px(tx + 1, ty - 1, PAL.grassLight);
       c.px(tx + 2, ty, PAL.grassDark);
     }
     if (v === 3) {
-      // Wildflower meadow tile
-      for (const [fx, fy, col] of [[7, 9, PAL.pinkHi], [21, 14, '#FFF8D6'], [13, 24, PAL.pink], [25, 25, '#A8D8EA']]) {
+      for (const [fx, fy, col] of [
+        [8, 10, PAL.pinkHi],
+        [22, 15, '#FFF8D6'],
+        [14, 24, PAL.pink],
+      ]) {
         c.px(fx, fy + 1, PAL.leafDark);
         c.px(fx, fy, col);
         c.px(fx + 1, fy, col);
@@ -835,6 +849,79 @@ function genNatureInfraDecor() {
     c.rect(17, 13, 3, 3, PAL.windowGlow);
     c.outlinePixels();
     c.save('flower-pot.png');
+  }
+
+  // Consistency Milestone Exclusive Rewards
+  // 15-Day Milestone: Exclusive Cottage (64x72)
+  {
+    const c = new PixelCanvas(64, 72);
+    c.ellipse(32, 65, 27, 5, PAL.shadow);
+    c.boxOutline(44, 6, 8, 16, PAL.stoneMid, PAL.stoneDark);
+    c.boxOutline(8, 30, 48, 32, '#FFFDF9', PAL.outline);
+    drawRoof(c, 5, 13, 54, 19, PAL.pinkHi, PAL.pink, PAL.pinkLo, true);
+    c.rect(10, 48, 44, 4, PAL.woodLight);
+    drawWindow(c, 13, 36, 8, 8, PAL.roofGreen);
+    drawWindow(c, 43, 36, 8, 8, PAL.roofGreen);
+    drawDoor(c, 27, 45, 10, 16);
+    c.rect(12, 58, 8, 4, PAL.leafHi);
+    c.rect(44, 58, 8, 4, PAL.leafHi);
+    c.outlinePixels();
+    c.save('exclusive-cottage.png');
+  }
+
+  // 30-Day Milestone: Grand Library (96x78, 3x2)
+  {
+    const c = new PixelCanvas(96, 78);
+    c.ellipse(48, 71, 43, 5, PAL.shadow);
+    c.boxOutline(6, 26, 84, 44, PAL.creamWall, PAL.outline);
+    drawRoof(c, 4, 10, 88, 18, PAL.roofBlueHi, PAL.roofBlue, PAL.roofBlueLo, true);
+    c.boxOutline(38, 2, 20, 12, PAL.creamWall, PAL.outline);
+    drawRoof(c, 36, 0, 24, 5, PAL.roofGreenHi, PAL.roofGreen, PAL.roofGreenLo, true);
+    c.rect(44, 6, 8, 5, PAL.windowGlow);
+    for (const wx of [13, 27, 61, 75]) {
+      c.boxOutline(wx, 33, 8, 22, PAL.windowGlow, PAL.roofBlueLo);
+    }
+    drawDoor(c, 41, 46, 14, 23);
+    c.outlinePixels();
+    c.save('grand-library.png');
+  }
+
+  // 60-Day Milestone: Royal Garden (64x64, 2x2)
+  {
+    const c = new PixelCanvas(64, 64);
+    c.boxOutline(2, 2, 60, 60, PAL.leafMid, PAL.leafDark);
+    c.rect(26, 2, 12, 60, PAL.creamShade);
+    c.rect(2, 26, 60, 12, PAL.creamShade);
+    c.ellipse(32, 32, 13, 12, PAL.stoneLight);
+    c.ellipse(32, 32, 9, 8, PAL.waterMid);
+    c.rect(30, 22, 4, 10, PAL.waterFoam);
+    for (const [cx, cy] of [[12, 12], [52, 12], [12, 52], [52, 52]]) {
+      c.ellipse(cx, cy, 8, 7, PAL.pink);
+      c.ellipse(cx - 1, cy - 1, 5, 4, PAL.pinkHi);
+    }
+    c.save('royal-garden.png');
+  }
+
+  // 100-Day Milestone: Grand Castle (96x84, 3x2)
+  {
+    const c = new PixelCanvas(96, 84);
+    c.ellipse(48, 77, 44, 5, PAL.shadow);
+    // Side towers
+    c.boxOutline(8, 22, 18, 52, PAL.stoneLight, PAL.outline);
+    c.boxOutline(70, 22, 18, 52, PAL.stoneLight, PAL.outline);
+    drawRoof(c, 6, 8, 22, 15, PAL.roofBlueHi, PAL.roofBlue, PAL.roofBlueLo, true);
+    drawRoof(c, 68, 8, 22, 15, PAL.roofBlueHi, PAL.roofBlue, PAL.roofBlueLo, true);
+    // Keep body
+    c.boxOutline(22, 28, 52, 46, PAL.creamWall, PAL.outline);
+    drawRoof(c, 34, 4, 28, 16, PAL.roofGreenHi, PAL.roofGreen, PAL.roofGreenLo, true);
+    c.boxOutline(36, 18, 24, 14, PAL.creamWall, PAL.outline);
+    c.rect(45, 0, 6, 5, PAL.pinkHi);
+    for (const wx of [13, 29, 60, 76]) {
+      drawWindow(c, wx, 36, 7, 10, PAL.roofBlueLo);
+    }
+    drawDoor(c, 41, 50, 14, 23);
+    c.outlinePixels();
+    c.save('grand-castle.png');
   }
 }
 

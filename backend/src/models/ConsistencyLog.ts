@@ -11,6 +11,12 @@ export interface IConsistencyLog extends Document {
   consistencyScore: number;
   energy: number;
   islandHealth: IslandHealth;
+  productiveDayQualified: boolean;
+  energyLevel?: number;
+  sleepHours?: number;
+  stressLevel?: number;
+  workloadLevel?: number;
+  checkInNote?: string;
   note: string;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +37,12 @@ const consistencyLogSchema = new Schema<IConsistencyLog>(
       enum: ['flourishing', 'steady', 'slowed', 'recovering'],
       default: 'steady',
     },
+    productiveDayQualified: { type: Boolean, default: false },
+    energyLevel: { type: Number, min: 1, max: 5 },
+    sleepHours: { type: Number, min: 0, max: 16 },
+    stressLevel: { type: Number, min: 1, max: 5 },
+    workloadLevel: { type: Number, min: 1, max: 5 },
+    checkInNote: { type: String, default: '' },
     note: { type: String, default: '' },
   },
   { timestamps: true }

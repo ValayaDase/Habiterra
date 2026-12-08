@@ -49,10 +49,85 @@ export interface TaskItem {
   isRecurring: boolean;
   recurrencePattern: 'none' | 'daily' | 'weekdays' | 'weekly';
   isProjectMilestone: boolean;
+  dependsOnTaskId?: string | null;
+  parentTaskId?: string;
+  postponedCount?: number;
+  scheduledStart?: string;
+  scheduledEnd?: string;
+  userPriorityOverride?: boolean;
+  priorityScore?: number;
+  suggestedPriority?: TaskPriority;
+  effectivePriority?: TaskPriority;
+  priorityReason?: string;
+  blockedByTitle?: string;
   completedAt?: string;
   rewardClaimed: boolean;
   coinsAwarded: number;
   createdAt: string;
+}
+
+export interface SubtaskSuggestion {
+  title: string;
+  category: TaskCategory;
+  estimatedMinutes: number;
+  priority: TaskPriority;
+}
+
+export interface ProposedScheduleBlock {
+  taskId: string;
+  title: string;
+  category: TaskCategory;
+  priorityScore: number;
+  scheduledStart: string;
+  scheduledEnd: string;
+  durationMinutes: number;
+  breakMinutesAfter: number;
+  reason: string;
+}
+
+export interface FlashcardEntry {
+  _id: string;
+  front: string;
+  back: string;
+  repetitions: number;
+  intervalDays: number;
+  easeFactor: number;
+  nextReviewAt: string;
+  lastQuality?: number;
+  lastReviewedAt?: string;
+}
+
+export interface QuizAttemptEntry {
+  _id: string;
+  quizType: 'immediate' | 'delayed';
+  scorePercent: number;
+  totalQuestions: number;
+  correctCount: number;
+  takenAt: string;
+}
+
+export interface LearningTopicEntry {
+  _id: string;
+  subject: string;
+  topic: string;
+  notes: string;
+  masteryScore: number;
+  flashcards: FlashcardEntry[];
+  quizAttempts: QuizAttemptEntry[];
+  lastStudiedAt?: string;
+}
+
+export interface IntelligenceInsightEntry {
+  id: string;
+  title: string;
+  method: string;
+  detectedPattern: string;
+  supportingEvidence: string;
+  observationPeriod: string;
+  observationCount: number;
+  confidence: 'insufficient' | 'low' | 'medium' | 'high';
+  sufficientData: boolean;
+  recommendedAction: string;
 }
 
 export interface FocusSessionItem {
@@ -65,6 +140,7 @@ export interface FocusSessionItem {
   lastResumedAt: string;
   pausedAt?: string;
   accumulatedActiveSeconds: number;
+  interruptionsCount?: number;
   elapsedSeconds?: number;
   completedAt?: string;
   actualMinutes: number;
