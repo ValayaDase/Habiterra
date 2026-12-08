@@ -69,10 +69,11 @@ export default function ForgotPasswordPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+            <label htmlFor="reset-email" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
               Account email
             </label>
             <input
+              id="reset-email"
               type="email"
               required
               value={email}

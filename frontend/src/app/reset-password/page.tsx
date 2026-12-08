@@ -56,10 +56,11 @@ function ResetPasswordForm() {
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+            <label htmlFor="reset-token" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
               Reset token
             </label>
             <input
+              id="reset-token"
               type="text"
               required
               value={token}
@@ -68,10 +69,11 @@ function ResetPasswordForm() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+            <label htmlFor="new-password" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
               New password
             </label>
             <input
+              id="new-password"
               type="password"
               required
               value={password}
@@ -80,10 +82,11 @@ function ResetPasswordForm() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+            <label htmlFor="confirm-new-password" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
               Confirm password
             </label>
             <input
+              id="confirm-new-password"
               type="password"
               required
               value={confirmPassword}

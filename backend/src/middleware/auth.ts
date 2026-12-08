@@ -25,7 +25,7 @@ export function signAuthToken(userId: string, email: string, rememberMe = true):
 export function setAuthCookie(res: Response, token: string, rememberMe = true): void {
   res.cookie(AUTH_COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: env.cookieSecure ? 'none' : 'lax',
     secure: env.cookieSecure,
     maxAge: rememberMe ? 14 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000,
     path: '/',
@@ -35,7 +35,7 @@ export function setAuthCookie(res: Response, token: string, rememberMe = true): 
 export function clearAuthCookie(res: Response): void {
   res.clearCookie(AUTH_COOKIE_NAME, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: env.cookieSecure ? 'none' : 'lax',
     secure: env.cookieSecure,
     path: '/',
   });

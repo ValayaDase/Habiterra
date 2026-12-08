@@ -96,10 +96,11 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+              <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
                 Email address
               </label>
               <input
+                id="login-email"
                 type="email"
                 {...register('email')}
                 placeholder="alex@university.edu"
@@ -112,7 +113,7 @@ export default function LoginPage() {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536]">
+                <label htmlFor="login-password" className="block text-xs font-semibold uppercase tracking-wide text-[#594536]">
                   Password
                 </label>
                 <Link
@@ -124,6 +125,7 @@ export default function LoginPage() {
               </div>
               <div className="relative">
                 <input
+                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   {...register('password')}
                   placeholder="Enter your password"
@@ -171,15 +173,17 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="mt-5 flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={fillDemo}
-              className="w-full rounded-2xl border border-[#A8B9A0] bg-[#A8B9A0]/15 px-4 py-2.5 text-xs font-semibold text-[#19392E] hover:bg-[#A8B9A0]/25 transition cursor-pointer"
-            >
-              Use Seeded Demo Student (alex@habiterra.app)
-            </button>
-          </div>
+          {process.env.NODE_ENV !== 'production' && (
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={fillDemo}
+                className="w-full rounded-2xl border border-[#A8B9A0] bg-[#A8B9A0]/15 px-4 py-2.5 text-xs font-semibold text-[#19392E] hover:bg-[#A8B9A0]/25 transition cursor-pointer"
+              >
+                Use Seeded Demo Student (alex@habiterra.app)
+              </button>
+            </div>
+          )}
 
           <p className="mt-6 text-center text-sm text-[#907B67]">
             New to HABITERRA?{' '}

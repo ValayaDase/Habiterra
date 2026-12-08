@@ -136,6 +136,8 @@ npx tsc --noEmit
 
 The world coordinate conversion regression cases are in `frontend/src/lib/worldCoordinates.test.ts`.
 
+GitHub Actions runs the backend and frontend audits, type checks, tests, and production build on pushes and pull requests to `main`.
+
 ## Deployment Notes
 
 The repository contains the application source and local-development instructions. A public deployment URL and hosting-provider configuration are not defined here. To deploy the application, provide a reachable MongoDB database, configure the backend environment variables, set `FRONTEND_URL` to the deployed web origin, set `NEXT_PUBLIC_API_URL` to the deployed API base URL, and use HTTPS with secure cookies. Keep all private keys on the backend.
@@ -144,6 +146,7 @@ The repository contains the application source and local-development instruction
 
 - HABITERRA is designed for individual student productivity workflows; institutional single sign-on and campus system integrations are not included.
 - Email/password accounts are the supported authentication method.
+- Password reset tokens are returned only in development. Production email delivery is not configured, so production password reset requires an email provider integration before it can deliver reset links.
 - Productivity insights are based on activity recorded in HABITERRA and should be interpreted as planning aids, not academic or health assessments.
 - AI features are optional and may use deterministic fallback behavior when Gemini is not configured or unavailable.
 - In-app coins and world items are application rewards, not monetary currency.

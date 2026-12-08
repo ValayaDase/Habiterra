@@ -160,8 +160,8 @@ ${JSON.stringify(ctx, null, 2)}`;
         'View your Consistency & Recovery status',
       ],
     };
-  } catch (error) {
-    console.warn('[HABITERRA AI] Gemini unavailable, using deterministic fallback:', error);
+  } catch {
+    console.warn('[HABITERRA AI] Gemini unavailable; using deterministic fallback.');
     return buildDeterministicFallbackReply(ctx, params.message);
   }
 }

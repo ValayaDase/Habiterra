@@ -22,7 +22,6 @@ import {
 import { useToast } from '@/components/providers/AppProviders';
 import { CircularProgressRing } from '@/components/ui/UiElements';
 import { extractApiError, focusApi, learningApi, tasksApi } from '@/lib/api';
-import type { TaskCategory } from '@/types/habiterra';
 
 const PRESETS = [15, 25, 30, 50];
 

@@ -5,9 +5,15 @@ import { seedDemoStudentIfMissing, seedMarketplaceCatalog } from './services/see
 
 async function startServer() {
   try {
+    if (env.nodeEnv === 'production' && !env.cookieSecure) {
+      throw new Error('COOKIE_SECURE=true is required in production.');
+    }
+
     await connectDB();
     await seedMarketplaceCatalog();
-    await seedDemoStudentIfMissing();
+    if (env.nodeEnv !== 'production') {
+      await seedDemoStudentIfMissing();
+    }
 
     const app = createApp();
     app.listen(env.port, () => {

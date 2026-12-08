@@ -3,6 +3,8 @@ import http from 'node:http';
 import mongoose from 'mongoose';
 import { createApp } from '../app';
 import { FocusSession } from '../models/FocusSession';
+import { LearningTopic } from '../models/LearningTopic';
+import { User } from '../models/User';
 import { creditCoins } from '../services/rewardService';
 import { seedMarketplaceCatalog } from '../services/seedService';
 
@@ -66,7 +68,7 @@ async function runTests() {
     jar.capture(res);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const data = (await res.json()) as any;
-    return { status: res.status, data };
+    return { status: res.status, data, headers: res.headers };
   }
 
   const testEmail = `student_${Date.now()}@habiterra.app`;
@@ -76,6 +78,12 @@ async function runTests() {
     // 5. Protected route authorization
     const unauthRes = await api('/api/tasks');
     assert.equal(unauthRes.status, 401);
+
+    const healthRes = await api('/api/health');
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.data.success, true);
+    assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
 
     // 1. New user registration
     const regRes = await api('/api/auth/register', {
@@ -121,6 +129,13 @@ async function runTests() {
       body: JSON.stringify({ email: testEmail, password: testPassword, rememberMe: true }),
     });
     assert.equal(loginRes.status, 200);
+
+    const crossOriginDelete = await api('/api/users/account', {
+      method: 'DELETE',
+      headers: { Origin: 'https://attacker.example' },
+      body: JSON.stringify({ confirmation: 'DELETE' }),
+    });
+    assert.equal(crossOriginDelete.status, 403, 'Cross-origin state changes must be rejected');
 
     // 6. Onboarding persistence
     const onboardRes = await api('/api/onboarding', {
@@ -386,6 +401,21 @@ async function runTests() {
     const persistedWorld = await api('/api/world');
     assert.equal(persistedWorld.data.world.name, 'Maya’s Willowbrook');
     assert.ok(persistedWorld.data.world.cityMetrics.necessities.foodMarkets > 0);
+
+    // Account deletion also removes learning records containing user-created study data.
+    const topicRes = await api('/api/learning/topics', {
+      method: 'POST',
+      body: JSON.stringify({ subject: 'Testing', topic: 'Deletion cleanup', notes: 'temporary test data' }),
+    });
+    assert.equal(topicRes.status, 201);
+    const account = await User.findOne({ email: testEmail });
+    assert.ok(account);
+    const deleteAccountRes = await api('/api/users/account', {
+      method: 'DELETE',
+      body: JSON.stringify({ confirmation: 'DELETE' }),
+    });
+    assert.equal(deleteAccountRes.status, 200);
+    assert.equal(await LearningTopic.countDocuments({ userId: account._id }), 0);
 
     console.log('✅ All 20+ HABITERRA City Simulation & Journey tests passed!');
   } finally {

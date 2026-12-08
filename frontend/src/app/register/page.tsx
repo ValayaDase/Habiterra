@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Eye, EyeOff, ArrowRight, Sprout, Loader2 } from 'lucide-react';
@@ -44,7 +44,7 @@ export default function RegisterPage() {
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerFormSchema),
@@ -57,7 +57,7 @@ export default function RegisterPage() {
     },
   });
 
-  const passwordVal = watch('password') || '';
+  const passwordVal = useWatch({ control, name: 'password' }) || '';
 
   const strength = useMemo(() => {
     let score = 0;
@@ -115,10 +115,11 @@ export default function RegisterPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+              <label htmlFor="register-name" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
                 Full name
               </label>
               <input
+                id="register-name"
                 type="text"
                 {...register('fullName')}
                 placeholder="Maya Lin"
@@ -130,10 +131,11 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+              <label htmlFor="register-email" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
                 Email address
               </label>
               <input
+                id="register-email"
                 type="email"
                 {...register('email')}
                 placeholder="maya@university.edu"
@@ -145,11 +147,12 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+              <label htmlFor="register-password" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
                 Password
               </label>
               <div className="relative">
                 <input
+                  id="register-password"
                   type={showPassword ? 'text' : 'password'}
                   {...register('password')}
                   placeholder="At least 8 chars with a number"
@@ -187,11 +190,12 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
+              <label htmlFor="register-confirm-password" className="block text-xs font-semibold uppercase tracking-wide text-[#594536] mb-1.5">
                 Confirm password
               </label>
               <div className="relative">
                 <input
+                  id="register-confirm-password"
                   type={showConfirm ? 'text' : 'password'}
                   {...register('confirmPassword')}
                   placeholder="Re-enter your password"

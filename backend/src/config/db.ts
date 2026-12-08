@@ -6,7 +6,8 @@ export async function connectDB(): Promise<void> {
     return;
   }
   await mongoose.connect(env.mongodbUri);
-  console.log(`[HABITERRA] Connected to MongoDB at ${env.mongodbUri}`);
+  // A MongoDB URI can include credentials; never write it to application logs.
+  console.log('[HABITERRA] Connected to MongoDB');
 }
 
 export async function disconnectDB(): Promise<void> {

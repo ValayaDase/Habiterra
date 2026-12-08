@@ -5,6 +5,7 @@ import { Achievement } from '../models/Achievement';
 import { ConsistencyLog } from '../models/ConsistencyLog';
 import { FocusSession } from '../models/FocusSession';
 import { InventoryItem } from '../models/InventoryItem';
+import { LearningTopic } from '../models/LearningTopic';
 import { RecoveryMission } from '../models/RecoveryMission';
 import { Task } from '../models/Task';
 import { User } from '../models/User';
@@ -110,6 +111,7 @@ export async function deleteAccount(req: AuthRequest, res: Response, next: NextF
       Achievement.deleteMany({ userId }),
       RecoveryMission.deleteMany({ userId }),
       ConsistencyLog.deleteMany({ userId }),
+      LearningTopic.deleteMany({ userId }),
       User.deleteOne({ _id: userId }),
     ]);
 

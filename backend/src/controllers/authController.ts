@@ -78,6 +78,11 @@ export async function login(req: Request, res: Response, next: NextFunction) {
     const { email, password, rememberMe } = req.body;
     const normalizedEmail = email.toLowerCase().trim();
 
+    // This known-password account is only a local demo fixture, never a production identity.
+    if (env.nodeEnv === 'production' && normalizedEmail === 'alex@habiterra.app') {
+      throw new AppError('Invalid email or password.', 401, 'INVALID_CREDENTIALS');
+    }
+
     const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
     if (!user || !user.passwordHash) {
       throw new AppError('Invalid email or password.', 401, 'INVALID_CREDENTIALS');

@@ -10,8 +10,10 @@ export function createRateLimiter(options: {
   windowMs: number;
   max: number;
   message?: string;
+  keyByIpOnly?: boolean;
 }) {
   const buckets = new Map<string, Bucket>();
+  let nextCleanupAt = 0;
 
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (process.env.NODE_ENV === 'test') {
@@ -19,10 +21,17 @@ export function createRateLimiter(options: {
     }
     const key = `${req.ip || 'unknown'}:${req.baseUrl}${req.path}`;
     const now = Date.now();
-    const existing = buckets.get(key);
+    if (now >= nextCleanupAt) {
+      for (const [bucketKey, bucket] of buckets) {
+        if (bucket.resetAt <= now) buckets.delete(bucketKey);
+      }
+      nextCleanupAt = now + Math.min(options.windowMs, 60 * 1000);
+    }
+    const bucketKey = options.keyByIpOnly ? req.ip || 'unknown' : key;
+    const existing = buckets.get(bucketKey);
 
     if (!existing || existing.resetAt <= now) {
-      buckets.set(key, { count: 1, resetAt: now + options.windowMs });
+      buckets.set(bucketKey, { count: 1, resetAt: now + options.windowMs });
       return next();
     }
 
