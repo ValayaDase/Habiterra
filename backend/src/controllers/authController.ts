@@ -18,7 +18,7 @@ function sanitizeUser(user: IUser) {
     id: user._id.toString(),
     fullName: user.fullName,
     email: user.email,
-    avatarUrl: user.avatarUrl || '',
+    avatarUrl: user.avatarUrl || '/assets/profiles/profile1.png',
     college: user.college || '',
     course: user.course || '',
     academicYear: user.academicYear || '',

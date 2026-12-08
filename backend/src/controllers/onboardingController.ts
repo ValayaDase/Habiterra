@@ -20,7 +20,7 @@ export async function getOnboarding(req: AuthRequest, res: Response, next: NextF
         college: user.college,
         course: user.course,
         academicYear: user.academicYear,
-        avatarUrl: user.avatarUrl,
+        avatarUrl: user.avatarUrl || '/assets/profiles/profile1.png',
         goals: user.goals,
         availability: user.availability,
         worldTheme: user.worldTheme,
@@ -59,7 +59,9 @@ export async function saveOnboarding(req: AuthRequest, res: Response, next: Next
     if (college !== undefined) user.college = college;
     if (course !== undefined) user.course = course;
     if (academicYear !== undefined) user.academicYear = academicYear;
-    if (avatarUrl !== undefined) user.avatarUrl = avatarUrl;
+    if (avatarUrl !== undefined) {
+      user.avatarUrl = avatarUrl.trim() || '/assets/profiles/profile1.png';
+    }
     if (goals !== undefined) user.goals = goals;
     if (availability !== undefined) user.availability = availability;
     if (worldTheme !== undefined) user.worldTheme = worldTheme;
@@ -102,6 +104,7 @@ export async function saveOnboarding(req: AuthRequest, res: Response, next: Next
         id: user._id.toString(),
         fullName: user.fullName,
         email: user.email,
+        avatarUrl: user.avatarUrl || '/assets/profiles/profile1.png',
         college: user.college,
         course: user.course,
         academicYear: user.academicYear,

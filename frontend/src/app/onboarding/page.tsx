@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import { useAuth, useToast } from '@/components/providers/AppProviders';
 import { HabiterraLogo } from '@/components/ui/HabiterraLogo';
+import { ProfileAvatarPicker } from '@/components/ui/ProfileAvatarPicker';
 import { CozyWorldCanvas } from '@/components/world/CozyWorldCanvas';
 import { extractApiError, onboardingApi } from '@/lib/api';
+import { DEFAULT_AVATAR_URL, resolveAvatarUrl } from '@/lib/profileAvatars';
 import type { TaskCategory, WorldData, WorldObjectEntry } from '@/types/habiterra';
 
 const GOAL_OPTIONS = [
@@ -52,7 +54,7 @@ export default function OnboardingPage() {
   const [college, setCollege] = useState('');
   const [course, setCourse] = useState('');
   const [academicYear, setAcademicYear] = useState('2nd Year');
-  const [avatarUrl, setAvatarUrl] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState<string>(DEFAULT_AVATAR_URL);
 
   const [goals, setGoals] = useState<string[]>(['Academics', 'DSA and coding']);
   const [dailyHours, setDailyHours] = useState(3);
@@ -89,7 +91,7 @@ export default function OnboardingPage() {
         setCollege(res.onboarding.college || '');
         setCourse(res.onboarding.course || '');
         setAcademicYear(res.onboarding.academicYear || '2nd Year');
-        setAvatarUrl(res.onboarding.avatarUrl || '');
+        setAvatarUrl(resolveAvatarUrl(res.onboarding.avatarUrl));
         if (res.onboarding.goals?.length) setGoals(res.onboarding.goals);
         if (res.onboarding.availability) {
           setDailyHours(res.onboarding.availability.dailyHours || 3);
@@ -158,6 +160,7 @@ export default function OnboardingPage() {
         step: 8,
         onboardingCompleted: true,
         tutorialCompleted: skipTutorial,
+        avatarUrl,
         firstGoals,
         worldName,
         worldTheme,
@@ -313,17 +316,11 @@ export default function OnboardingPage() {
                     </select>
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase text-[#594536] mb-1.5">
-                    Optional Profile Picture URL
-                  </label>
-                  <input
-                    value={avatarUrl}
-                    onChange={(e) => setAvatarUrl(e.target.value)}
-                    placeholder="https://... (leave blank for monogram avatar)"
-                    className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-4 py-3 text-sm"
-                  />
-                </div>
+                <ProfileAvatarPicker
+                  value={avatarUrl}
+                  onChange={setAvatarUrl}
+                  label="Choose Your Profile Avatar"
+                />
               </div>
             )}
 

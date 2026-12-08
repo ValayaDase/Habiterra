@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar as CalendarIcon,
@@ -9,6 +10,7 @@ import {
   Circle,
   Clock,
   Edit3,
+  Flame,
   GitBranch,
   Layers,
   Loader2,
@@ -17,6 +19,7 @@ import {
   Repeat,
   Search,
   Sparkles,
+  Timer as TimerIcon,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,6 +31,7 @@ import type {
   TaskCategory,
   TaskItem,
   TaskPriority,
+  TaskType,
 } from '@/types/habiterra';
 
 const CATEGORIES: Array<'All' | TaskCategory> = [
@@ -80,6 +84,9 @@ export default function TasksPage() {
   const [description, setDescription] = useState('');
   const [formCategory, setFormCategory] = useState<TaskCategory>('Academics');
   const [formPriority, setFormPriority] = useState<TaskPriority>('medium');
+  const [taskType, setTaskType] = useState<TaskType>('normal');
+  const [requiredDailyFocusMinutes, setRequiredDailyFocusMinutes] = useState(15);
+  const [requiredDailySessions, setRequiredDailySessions] = useState(1);
   const [userPriorityOverride, setUserPriorityOverride] = useState(false);
   const [dependsOnTaskId, setDependsOnTaskId] = useState('');
   const [dueDate, setDueDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -135,7 +142,11 @@ export default function TasksPage() {
     onSuccess: (res) => {
       invalidateAll();
       if (!res.alreadyCompleted) {
-        pushToast(`Completed! +${res.coinsAwarded} HABITERRA Coins earned.`);
+        if (res.coinsAwarded > 0) {
+          pushToast(`Completed! +${res.coinsAwarded} HABITERRA Coins earned.`);
+        } else {
+          pushToast('Task marked complete (reward already claimed).', 'info');
+        }
       }
     },
     onError: (err) => pushToast(extractApiError(err), 'error'),
@@ -216,6 +227,9 @@ export default function TasksPage() {
     setDescription('');
     setFormCategory('Academics');
     setFormPriority('medium');
+    setTaskType('normal');
+    setRequiredDailyFocusMinutes(15);
+    setRequiredDailySessions(1);
     setUserPriorityOverride(false);
     setDependsOnTaskId('');
     setDueDate(new Date().toISOString().slice(0, 10));
@@ -232,6 +246,9 @@ export default function TasksPage() {
     setDescription(task.description);
     setFormCategory(task.category);
     setFormPriority(task.priority);
+    setTaskType(task.taskType || 'normal');
+    setRequiredDailyFocusMinutes(task.requiredDailyFocusMinutes || 15);
+    setRequiredDailySessions(task.requiredDailySessions || 1);
     setUserPriorityOverride(Boolean(task.userPriorityOverride));
     setDependsOnTaskId(task.dependsOnTaskId || '');
     setDueDate(new Date(task.dueDate).toISOString().slice(0, 10));
@@ -246,17 +263,25 @@ export default function TasksPage() {
 
   const handleSaveTask = (e: React.FormEvent) => {
     e.preventDefault();
+    const isConsistency = taskType === 'consistency';
     const payload = {
       title,
       description,
       category: formCategory,
       priority: formPriority,
+      taskType,
+      requiredDailyFocusMinutes: isConsistency ? Number(requiredDailyFocusMinutes) : 15,
+      requiredDailySessions: isConsistency ? Number(requiredDailySessions) : 1,
       userPriorityOverride,
       dependsOnTaskId: dependsOnTaskId || null,
       dueDate: new Date(`${dueDate}T12:00:00`).toISOString(),
       estimatedMinutes: Number(estimatedMinutes),
-      isRecurring,
-      recurrencePattern: isRecurring ? recurrencePattern : ('none' as const),
+      isRecurring: isConsistency ? true : isRecurring,
+      recurrencePattern: isConsistency
+        ? ('daily' as const)
+        : isRecurring
+        ? recurrencePattern
+        : ('none' as const),
       isProjectMilestone,
     };
 
@@ -519,19 +544,32 @@ export default function TasksPage() {
       ) : (
         <div className="space-y-3">
           {tasks.map((task) => {
-            const done = task.status === 'completed';
+            const isConsistency = task.taskType === 'consistency';
+            const done = isConsistency
+              ? Boolean(task.completedToday)
+              : task.status === 'completed';
+            const todayFocusMin = task.todayFocusMinutes || 0;
+            const reqFocusMin = task.requiredDailyFocusMinutes || 15;
+            const todaySess = task.todaySessionsCount || 0;
+            const reqSess = task.requiredDailySessions || 1;
+            const progressPct = Math.min(100, Math.round((todayFocusMin / Math.max(1, reqFocusMin)) * 100));
             return (
               <div
                 key={task._id}
                 className={`habiterra-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                  done ? 'opacity-75' : ''
+                  done ? 'opacity-80' : ''
                 }`}
               >
-                <div className="flex items-start gap-3.5 min-w-0">
+                <div className="flex items-start gap-3.5 min-w-0 flex-1">
                   <button
                     disabled={done || completeMutation.isPending}
                     onClick={() => completeMutation.mutate(task._id)}
                     className="mt-0.5 shrink-0 cursor-pointer disabled:cursor-default"
+                    title={
+                      isConsistency && !done
+                        ? `Requires ${reqFocusMin}m across ${reqSess} focus session(s) today`
+                        : undefined
+                    }
                     aria-label={`Mark ${task.title} complete`}
                   >
                     {done ? (
@@ -540,7 +578,7 @@ export default function TasksPage() {
                       <Circle className="h-6 w-6 text-[#907B67] hover:text-[#244B3C]" />
                     )}
                   </button>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3
                         className={`font-bold text-base ${
@@ -549,8 +587,20 @@ export default function TasksPage() {
                       >
                         {task.title}
                       </h3>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          isConsistency
+                            ? 'bg-[#244B3C] text-[#FFFDF9]'
+                            : 'bg-[#F7F1E8] border border-[#D6BFA5]/70 text-[#594536]'
+                        }`}
+                      >
+                        {isConsistency && <Flame className="h-3 w-3" />}
+                        {isConsistency
+                          ? 'Daily Consistency — +10 Coins'
+                          : 'Normal Task — +2 Coins'}
+                      </span>
                       {!done && task.priorityScore !== undefined && (
-                        <span className="rounded-full bg-[#244B3C] px-2.5 py-0.5 text-[10px] font-bold text-[#FFFDF9]">
+                        <span className="rounded-full bg-[#A8B9A0]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#19392E]">
                           Score {task.priorityScore}
                         </span>
                       )}
@@ -560,18 +610,31 @@ export default function TasksPage() {
                           Blocked by {task.blockedByTitle}
                         </span>
                       )}
-                      {task.isProjectMilestone && (
-                        <span className="rounded-full bg-[#F3DEDC] px-2.5 py-0.5 text-[10px] font-bold text-[#594536]">
-                          Milestone (+50)
-                        </span>
-                      )}
-                      {task.isRecurring && (
+                      {task.isRecurring && !isConsistency && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#A8B9A0]/25 px-2.5 py-0.5 text-[10px] font-bold text-[#19392E]">
                           <Repeat className="h-3 w-3" />
                           {task.recurrencePattern}
                         </span>
                       )}
                     </div>
+                    {isConsistency && (
+                      <div className="mt-2 max-w-md space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-[#594536]">
+                          <span>
+                            Today&apos;s Daily Progress: {todayFocusMin}/{reqFocusMin}m · {todaySess}/{reqSess} session(s)
+                          </span>
+                          <span className={done ? 'text-[#244B3C] font-bold' : 'text-[#907B67]'}>
+                            {done ? 'Qualified Today' : `${Math.max(0, reqFocusMin - todayFocusMin)}m left`}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-[#F7F1E8] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#244B3C] transition-all"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                     {!done && task.priorityReason && (
                       <p className="mt-1 text-[11px] font-medium text-[#244B3C]">
                         {task.priorityReason}
@@ -597,7 +660,7 @@ export default function TasksPage() {
                       </span>
                       <span className="inline-flex items-center gap-1 text-[#907B67]">
                         <Clock className="h-3.5 w-3.5" />
-                        {task.estimatedMinutes}m
+                        {task.estimatedMinutes}m est{(task.actualMinutes || 0) > 0 ? ` · ${task.actualMinutes}m focused` : ''}
                       </span>
                       <span className="text-[#907B67]">
                         Due {new Date(task.dueDate).toLocaleDateString()}
@@ -618,6 +681,14 @@ export default function TasksPage() {
                 <div className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0">
                   {!done && (
                     <>
+                      <Link
+                        href={`/focus?taskId=${task._id}`}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[#244B3C] px-2.5 py-1.5 text-[11px] font-bold text-[#FFFDF9] hover:bg-[#19392E]"
+                        title="Start a linked focus session for this task"
+                      >
+                        <TimerIcon className="h-3.5 w-3.5" />
+                        Focus
+                      </Link>
                       <button
                         onClick={() => decomposeMutation.mutate(task._id)}
                         disabled={decomposeMutation.isPending}
@@ -636,9 +707,9 @@ export default function TasksPage() {
                       </button>
                     </>
                   )}
-                  {done && task.coinsAwarded > 0 && (
+                  {done && (
                     <span className="rounded-full bg-[#A8B9A0]/30 px-3 py-1 text-xs font-bold text-[#19392E]">
-                      +{task.coinsAwarded} coins
+                      {isConsistency ? '+10 Daily Coins' : task.coinsAwarded > 0 ? `+${task.coinsAwarded} coins` : 'Completed'}
                     </span>
                   )}
                   <button
@@ -679,6 +750,73 @@ export default function TasksPage() {
             </div>
 
             <form onSubmit={handleSaveTask} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase text-[#594536] mb-1.5">
+                  Task Type &amp; Coin Reward
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTaskType('normal')}
+                    className={`rounded-2xl border p-3 text-left transition cursor-pointer ${
+                      taskType === 'normal'
+                        ? 'border-[#244B3C] bg-[#A8B9A0]/20 ring-1 ring-[#244B3C]'
+                        : 'border-[#D6BFA5] bg-[#FFFDF9]'
+                    }`}
+                  >
+                    <p className="text-xs font-bold text-[#244B3C]">Normal Task — +2 Coins</p>
+                    <p className="mt-0.5 text-[11px] text-[#907B67]">
+                      One-time reward when completed.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskType('consistency')}
+                    className={`rounded-2xl border p-3 text-left transition cursor-pointer ${
+                      taskType === 'consistency'
+                        ? 'border-[#244B3C] bg-[#A8B9A0]/20 ring-1 ring-[#244B3C]'
+                        : 'border-[#D6BFA5] bg-[#FFFDF9]'
+                    }`}
+                  >
+                    <p className="text-xs font-bold text-[#244B3C]">Daily Consistency — +10 Coins</p>
+                    <p className="mt-0.5 text-[11px] text-[#907B67]">
+                      Once/day via qualifying focus.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              {taskType === 'consistency' && (
+                <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#F7F1E8] p-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-[#594536] mb-1">
+                      Daily Focus Required (min)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={480}
+                      value={requiredDailyFocusMinutes}
+                      onChange={(e) => setRequiredDailyFocusMinutes(Math.max(1, Number(e.target.value) || 15))}
+                      className="w-full rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-[#594536] mb-1">
+                      Required Sessions / Day
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={requiredDailySessions}
+                      onChange={(e) => setRequiredDailySessions(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-full rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold uppercase text-[#594536] mb-1">
                   Title
@@ -829,7 +967,7 @@ export default function TasksPage() {
                     onChange={(e) => setIsProjectMilestone(e.target.checked)}
                     className="accent-[#244B3C]"
                   />
-                  Project Milestone (+50 coins)
+                  Project Milestone
                 </label>
               </div>
 

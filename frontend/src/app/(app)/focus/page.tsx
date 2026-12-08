@@ -1,18 +1,23 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   Coins,
+  Flame,
   Layers,
   Pause,
   Play,
   Plus,
-  RotateCcw,
+  ShieldCheck,
   Sparkles,
   Timer as TimerIcon,
+  XCircle,
 } from 'lucide-react';
 import { useToast } from '@/components/providers/AppProviders';
 import { CircularProgressRing } from '@/components/ui/UiElements';
@@ -21,17 +26,24 @@ import type { TaskCategory } from '@/types/habiterra';
 
 const PRESETS = [15, 25, 30, 50];
 
-export default function FocusPage() {
+function FocusPageContent() {
+  const searchParams = useSearchParams();
+  const initialTaskParam = searchParams.get('taskId') || '';
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
 
   const [mode, setMode] = useState<'timer' | 'learning'>('timer');
-  const [plannedMinutes, setPlannedMinutes] = useState(25);
+  const [plannedMinutes, setPlannedMinutes] = useState(15);
   const [customMinutes, setCustomMinutes] = useState(20);
-  const [title, setTitle] = useState('Deep Study Sprint');
-  const [category, setCategory] = useState<TaskCategory>('Academics');
-  const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [selectedTaskId, setSelectedTaskId] = useState(initialTaskParam);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [lastOutcome, setLastOutcome] = useState<{
+    type: 'completed' | 'interrupted';
+    taskTitle: string;
+    minutes: number;
+    coinsAwarded: number;
+    message: string;
+  } | null>(null);
 
   // Learning & SM-2 Flashcards state
   const [newSubject, setNewSubject] = useState('DSA');
@@ -54,6 +66,23 @@ export default function FocusPage() {
     queryFn: () => tasksApi.list({ status: 'pending' }),
   });
 
+  const availableTasks = useMemo(
+    () => (tasksQuery.data || []).filter((t) => t.status === 'pending'),
+    [tasksQuery.data]
+  );
+
+  const effectiveSelectedTaskId = useMemo(() => {
+    if (selectedTaskId && availableTasks.some((t) => t._id === selectedTaskId)) {
+      return selectedTaskId;
+    }
+    return availableTasks[0]?._id || '';
+  }, [selectedTaskId, availableTasks]);
+
+  const selectedTask = useMemo(
+    () => availableTasks.find((t) => t._id === effectiveSelectedTaskId) || null,
+    [availableTasks, effectiveSelectedTaskId]
+  );
+
   const learningQuery = useQuery({
     queryKey: ['learning-topics'],
     queryFn: learningApi.getTopics,
@@ -69,6 +98,8 @@ export default function FocusPage() {
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['focus'] });
+    queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    queryClient.invalidateQueries({ queryKey: ['consistency'] });
     queryClient.invalidateQueries({ queryKey: ['wallet'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
@@ -78,9 +109,10 @@ export default function FocusPage() {
   const startMutation = useMutation({
     mutationFn: focusApi.start,
     onSuccess: () => {
+      setLastOutcome(null);
       setNowMs(Date.now());
       invalidate();
-      pushToast('Focus session started! Stay calm and steady.');
+      pushToast('Focus session started! Complete the full timer without exiting early.');
     },
     onError: (err) => pushToast(extractApiError(err), 'error'),
   });
@@ -89,7 +121,7 @@ export default function FocusPage() {
     mutationFn: focusApi.pause,
     onSuccess: () => {
       invalidate();
-      pushToast('Session paused (interruption logged).', 'info');
+      pushToast('Session paused (timer progress preserved).', 'info');
     },
     onError: (err) => pushToast(extractApiError(err), 'error'),
   });
@@ -107,16 +139,31 @@ export default function FocusPage() {
     mutationFn: focusApi.complete,
     onSuccess: (res) => {
       invalidate();
-      pushToast(res.message, res.rewardEligible ? 'success' : 'info');
+      setLastOutcome({
+        type: 'completed',
+        taskTitle: res.task?.title || res.session.title,
+        minutes: res.session.actualDuration || res.session.actualMinutes || res.session.plannedMinutes,
+        coinsAwarded: res.coinsAwarded,
+        message: res.message,
+      });
+      pushToast(res.message, res.coinsAwarded > 0 ? 'success' : 'info');
     },
     onError: (err) => pushToast(extractApiError(err), 'error'),
   });
 
   const cancelMutation = useMutation({
-    mutationFn: focusApi.cancel,
-    onSuccess: () => {
+    mutationFn: (id: string) =>
+      focusApi.cancel(id, 'Student exited focus session before countdown finished'),
+    onSuccess: (res) => {
       invalidate();
-      pushToast('Session reset.', 'info');
+      setLastOutcome({
+        type: 'interrupted',
+        taskTitle: res.session.title,
+        minutes: res.session.actualDuration || res.session.actualMinutes || 0,
+        coinsAwarded: 0,
+        message: res.message,
+      });
+      pushToast('Session interrupted early. 0 coins earned.', 'info');
     },
     onError: (err) => pushToast(extractApiError(err), 'error'),
   });
@@ -185,16 +232,16 @@ export default function FocusPage() {
   const totalTargetSeconds = (activeSession?.plannedMinutes ?? plannedMinutes) * 60;
   const remainingSeconds = Math.max(0, totalTargetSeconds - elapsedSeconds);
   const progressPercent = Math.min(100, (elapsedSeconds / Math.max(1, totalTargetSeconds)) * 100);
+  const timerFinished = Boolean(activeSession && remainingSeconds === 0);
 
   const mins = String(Math.floor(remainingSeconds / 60)).padStart(2, '0');
   const secs = String(remainingSeconds % 60).padStart(2, '0');
 
   const handleSelectTask = (taskId: string) => {
     setSelectedTaskId(taskId);
-    const found = tasksQuery.data?.find((t) => t._id === taskId);
-    if (found) {
-      setTitle(found.title);
-      setCategory(found.category);
+    const found = availableTasks.find((t) => t._id === taskId);
+    if (found?.taskType === 'consistency' && found.requiredDailyFocusMinutes) {
+      setPlannedMinutes(found.requiredDailyFocusMinutes);
     }
   };
 
@@ -242,9 +289,41 @@ export default function FocusPage() {
               <span>
                 {activeSession
                   ? `${activeSession.category} · ${activeSession.title}`
-                  : 'Prepare Your Focus Block'}
+                  : 'Task-Linked Focus Session'}
               </span>
             </div>
+
+            {lastOutcome && !activeSession && (
+              <div
+                className={`w-full max-w-md rounded-2xl border p-4 text-left space-y-1.5 ${
+                  lastOutcome.type === 'completed'
+                    ? 'border-[#244B3C] bg-[#A8B9A0]/25'
+                    : 'border-[#EBC8C8] bg-[#F3DEDC]/70'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#244B3C]">
+                    {lastOutcome.type === 'completed' ? (
+                      <CheckCircle2 className="h-4 w-4 text-[#244B3C]" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-[#9b4444]" />
+                    )}
+                    {lastOutcome.type === 'completed'
+                      ? 'Focus Session Verified!'
+                      : 'Session Interrupted — 0 Coins Earned'}
+                  </span>
+                  {lastOutcome.coinsAwarded > 0 && (
+                    <span className="rounded-full bg-[#244B3C] px-2.5 py-0.5 text-xs font-bold text-[#FFFDF9]">
+                      +{lastOutcome.coinsAwarded} Coins
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#594536]">
+                  Linked Task: <strong>{lastOutcome.taskTitle}</strong> · {lastOutcome.minutes}m recorded
+                </p>
+                <p className="text-xs text-[#594536]">{lastOutcome.message}</p>
+              </div>
+            )}
 
             <CircularProgressRing
               percentage={activeSession ? progressPercent : 0}
@@ -253,18 +332,66 @@ export default function FocusPage() {
               label={`${mins}:${secs}`}
               sublabel={
                 activeSession
-                  ? activeSession.status === 'paused'
+                  ? timerFinished
+                    ? 'Complete!'
+                    : activeSession.status === 'paused'
                     ? 'Paused'
                     : 'Remaining'
-                  : `${plannedMinutes} min sprint`
+                  : `${plannedMinutes} min session`
               }
             />
 
             {!activeSession ? (
               <div className="w-full max-w-md space-y-4 text-left">
                 <div>
+                  <label className="block text-xs font-bold uppercase text-[#594536] mb-1">
+                    1. Select Task (Required)
+                  </label>
+                  {availableTasks.length === 0 ? (
+                    <div className="rounded-2xl border border-[#D6BFA5] bg-[#F7F1E8] p-3.5 text-xs text-[#594536] flex items-center justify-between gap-2">
+                      <span>Create a Normal or Daily Consistency task first to run a focus session.</span>
+                      <Link
+                        href="/tasks"
+                        className="shrink-0 rounded-xl bg-[#244B3C] px-3 py-1.5 font-bold text-[#FFFDF9]"
+                      >
+                        Go to Tasks
+                      </Link>
+                    </div>
+                  ) : (
+                    <select
+                      value={effectiveSelectedTaskId}
+                      onChange={(e) => handleSelectTask(e.target.value)}
+                      className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
+                    >
+                      {availableTasks.map((t) => (
+                        <option key={t._id} value={t._id}>
+                          {t.taskType === 'consistency'
+                            ? `[Daily Consistency · +10] ${t.title}`
+                            : `[Normal Task · +2] ${t.title}`}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {selectedTask && (
+                    <div className="mt-2 rounded-xl bg-[#F7F1E8] px-3 py-2 text-[11px] text-[#594536] flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 font-semibold">
+                        {selectedTask.taskType === 'consistency' ? (
+                          <>
+                            <Flame className="h-3.5 w-3.5 text-[#244B3C]" />
+                            Daily Consistency: {selectedTask.todayFocusMinutes || 0}/
+                            {selectedTask.requiredDailyFocusMinutes || 15}m today
+                          </>
+                        ) : (
+                          'Normal Task: updates focus progress (complete task separately for +2 coins)'
+                        )}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div>
                   <label className="block text-xs font-bold uppercase text-[#594536] mb-1.5">
-                    Preset Duration
+                    2. Focus Duration
                   </label>
                   <div className="grid grid-cols-5 gap-2">
                     {PRESETS.map((p) => (
@@ -307,116 +434,103 @@ export default function FocusPage() {
                         }}
                         className="w-28 rounded-xl border border-[#D6BFA5] bg-[#FFFDF9] px-3 py-1.5 text-sm"
                       />
-                      <span className="text-xs text-[#907B67]">minutes (10+ min earns coins)</span>
+                      <span className="text-xs text-[#907B67]">
+                        Full countdown required on server before completion
+                      </span>
                     </div>
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase text-[#594536] mb-1">
-                    Connect to a Task (Optional)
-                  </label>
-                  <select
-                    value={selectedTaskId}
-                    onChange={(e) => handleSelectTask(e.target.value)}
-                    className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
-                  >
-                    <option value="">Standalone Focus Session</option>
-                    {(tasksQuery.data || []).map((t) => (
-                      <option key={t._id} value={t._id}>
-                        {t.title} ({t.category})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-[#594536] mb-1">
-                      Session Focus
-                    </label>
-                    <input
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-[#594536] mb-1">
-                      Category
-                    </label>
-                    <select
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value as TaskCategory)}
-                      className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-3.5 py-2.5 text-sm"
-                    >
-                      {['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'].map(
-                        (c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        )
-                      )}
-                    </select>
-                  </div>
-                </div>
-
                 <button
-                  onClick={() =>
+                  onClick={() => {
+                    if (!selectedTask) return;
                     startMutation.mutate({
-                      taskId: selectedTaskId || undefined,
-                      title: title.trim() || 'Deep Study Sprint',
-                      category,
+                      taskId: selectedTask._id,
+                      title: selectedTask.title,
+                      category: selectedTask.category,
                       plannedMinutes,
-                    })
-                  }
-                  disabled={startMutation.isPending}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#244B3C] px-6 py-3.5 text-sm font-bold text-[#FFFDF9] hover:bg-[#19392E] cursor-pointer"
+                    });
+                  }}
+                  disabled={!selectedTask || startMutation.isPending}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#244B3C] px-6 py-3.5 text-sm font-bold text-[#FFFDF9] hover:bg-[#19392E] disabled:opacity-50 cursor-pointer"
                 >
                   <Play className="h-4 w-4" />
-                  Start Focus Session
+                  Start {plannedMinutes}-Min Focus Session
                 </button>
               </div>
             ) : (
               <div className="space-y-4 w-full max-w-md">
-                <p className="text-xs text-[#907B67]">
-                  Timestamp-synced ({Math.floor(elapsedSeconds / 60)}m {elapsedSeconds % 60}s elapsed ·{' '}
-                  {activeSession.interruptionsCount || 0} interruption(s)).
-                </p>
+                <div className="rounded-2xl bg-[#F7F1E8] px-4 py-3 text-left space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#244B3C]">
+                    <span>
+                      Linked Task:{' '}
+                      {typeof activeSession.taskId === 'object' && activeSession.taskId
+                        ? activeSession.taskId.title
+                        : activeSession.title}
+                    </span>
+                    <span>
+                      {typeof activeSession.taskId === 'object' &&
+                      activeSession.taskId?.taskType === 'consistency'
+                        ? 'Daily Consistency'
+                        : 'Normal Task'}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[#FFFDF9] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#244B3C] transition-all duration-500"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#594536] flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#244B3C] shrink-0" />
+                    Server-verified timer ({Math.floor(elapsedSeconds / 60)}m {elapsedSeconds % 60}s /{' '}
+                    {activeSession.plannedMinutes}m). Rewards process only when countdown reaches 00:00.
+                  </p>
+                </div>
+
                 <div className="flex flex-wrap justify-center gap-3">
-                  {activeSession.status === 'active' ? (
-                    <button
-                      onClick={() => pauseMutation.mutate(activeSession._id)}
-                      className="inline-flex items-center gap-2 rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-5 py-3 text-sm font-semibold text-[#594536] cursor-pointer"
-                    >
-                      <Pause className="h-4 w-4" />
-                      Pause
-                    </button>
+                  {!timerFinished ? (
+                    <>
+                      {activeSession.status === 'active' ? (
+                        <button
+                          onClick={() => pauseMutation.mutate(activeSession._id)}
+                          disabled={pauseMutation.isPending}
+                          className="inline-flex items-center gap-2 rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-5 py-3 text-sm font-semibold text-[#594536] cursor-pointer"
+                        >
+                          <Pause className="h-4 w-4" />
+                          Pause
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => resumeMutation.mutate(activeSession._id)}
+                          disabled={resumeMutation.isPending}
+                          className="inline-flex items-center gap-2 rounded-2xl bg-[#A8B9A0]/35 px-5 py-3 text-sm font-semibold text-[#19392E] cursor-pointer"
+                        >
+                          <Play className="h-4 w-4" />
+                          Resume
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => cancelMutation.mutate(activeSession._id)}
+                        disabled={cancelMutation.isPending}
+                        className="inline-flex items-center gap-2 rounded-2xl border border-[#EBC8C8] px-4 py-3 text-sm font-semibold text-[#9b4444] cursor-pointer"
+                        title="Exiting early interrupts the session with 0 coins"
+                      >
+                        <AlertTriangle className="h-4 w-4" />
+                        Interrupt / Exit Early (0 Coins)
+                      </button>
+                    </>
                   ) : (
                     <button
-                      onClick={() => resumeMutation.mutate(activeSession._id)}
-                      className="inline-flex items-center gap-2 rounded-2xl bg-[#A8B9A0]/35 px-5 py-3 text-sm font-semibold text-[#19392E] cursor-pointer"
+                      onClick={() => completeMutation.mutate(activeSession._id)}
+                      disabled={completeMutation.isPending}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-[#244B3C] px-6 py-3.5 text-sm font-bold text-[#FFFDF9] hover:bg-[#19392E] shadow-lg cursor-pointer"
                     >
-                      <Play className="h-4 w-4" />
-                      Resume
+                      <CheckCircle2 className="h-4 w-4" />
+                      Finish Verified Session
                     </button>
                   )}
-
-                  <button
-                    onClick={() => completeMutation.mutate(activeSession._id)}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-[#244B3C] px-6 py-3 text-sm font-semibold text-[#FFFDF9] hover:bg-[#19392E] cursor-pointer"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    Complete Session
-                  </button>
-
-                  <button
-                    onClick={() => cancelMutation.mutate(activeSession._id)}
-                    className="inline-flex items-center gap-2 rounded-2xl border border-[#EBC8C8] px-4 py-3 text-sm font-semibold text-[#9b4444] cursor-pointer"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    Reset
-                  </button>
                 </div>
               </div>
             )}
@@ -431,10 +545,10 @@ export default function FocusPage() {
               </div>
               <div className="space-y-2 text-xs">
                 {[
-                  ['15-minute focus sprint', '+10 Coins'],
-                  ['25-minute Pomodoro sprint', '+18 Coins'],
-                  ['30-minute DSA session', '+25 Coins'],
-                  ['50-minute deep work block', '+40 Coins'],
+                  ['Complete a Normal Task', '+2 Coins (once)'],
+                  ['Meet Daily Consistency Requirement', '+10 Coins / day'],
+                  ['Focus Session on Normal Task', 'Logs progress (+0 extra)'],
+                  ['Interrupted / Incomplete Session', '0 Coins'],
                 ].map(([label, reward]) => (
                   <div key={label} className="flex justify-between rounded-xl bg-[#F7F1E8] px-3.5 py-2">
                     <span className="text-[#594536]">{label}</span>
@@ -461,9 +575,20 @@ export default function FocusPage() {
                       <div className="min-w-0">
                         <p className="font-bold text-[#244B3C] truncate">{s.title}</p>
                         <p className="text-[#907B67]">
-                          {s.category} · {s.actualMinutes}m ·{' '}
-                          <span className="capitalize">{s.status}</span>
+                          {s.category} · {s.actualDuration || s.actualMinutes}m / {s.plannedMinutes}m ·{' '}
+                          <span
+                            className={`capitalize font-semibold ${
+                              s.status === 'interrupted' || s.status === 'cancelled'
+                                ? 'text-[#9b4444]'
+                                : 'text-[#244B3C]'
+                            }`}
+                          >
+                            {s.status}
+                          </span>
                         </p>
+                        {(s.status === 'interrupted' || s.status === 'cancelled') && (
+                          <p className="text-[11px] text-[#9b4444]">0 coins earned</p>
+                        )}
                       </div>
                       {s.coinsAwarded > 0 && (
                         <span className="rounded-full bg-[#A8B9A0]/30 px-2.5 py-1 font-bold text-[#19392E] shrink-0">
@@ -729,5 +854,19 @@ export default function FocusPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function FocusPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-64 items-center justify-center text-sm text-[#907B67]">
+          Loading focus timer...
+        </div>
+      }
+    >
+      <FocusPageContent />
+    </Suspense>
   );
 }

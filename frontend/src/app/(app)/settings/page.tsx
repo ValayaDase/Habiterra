@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { KeyRound, Loader2, LogOut, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useAuth, useToast } from '@/components/providers/AppProviders';
+import { ProfileAvatarPicker } from '@/components/ui/ProfileAvatarPicker';
 import { extractApiError, onboardingApi, usersApi } from '@/lib/api';
+import { resolveAvatarUrl } from '@/lib/profileAvatars';
 import type { UserProfile } from '@/types/habiterra';
 
 export default function SettingsPage() {
@@ -20,6 +22,7 @@ function SettingsForm({ user }: { user: UserProfile }) {
   const { pushToast } = useToast();
 
   const [fullName, setFullName] = useState(user.fullName || '');
+  const [avatarUrl, setAvatarUrl] = useState<string>(resolveAvatarUrl(user.avatarUrl));
   const [college, setCollege] = useState(user.college || '');
   const [course, setCourse] = useState(user.course || '');
   const [academicYear, setAcademicYear] = useState(user.academicYear || '');
@@ -43,6 +46,7 @@ function SettingsForm({ user }: { user: UserProfile }) {
     mutationFn: () =>
       usersApi.updateProfile({
         fullName,
+        avatarUrl,
         college,
         course,
         academicYear,
@@ -92,6 +96,11 @@ function SettingsForm({ user }: { user: UserProfile }) {
       {/* Profile & Academic Info */}
       <div className="habiterra-panel p-6 sm:p-8 space-y-5">
         <h2 className="text-xl font-bold text-[#244B3C]">Profile & Study Preferences</h2>
+        <ProfileAvatarPicker
+          value={avatarUrl}
+          onChange={setAvatarUrl}
+          label="Profile Avatar"
+        />
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold uppercase text-[#594536] mb-1">

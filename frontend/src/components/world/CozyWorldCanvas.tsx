@@ -137,31 +137,50 @@ export function CozyWorldCanvas({
   const isInsideUnlocked = (x: number, y: number) =>
     x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY;
 
+  const rectsOverlap = (
+    ax: number,
+    ay: number,
+    aw: number,
+    ah: number,
+    bx: number,
+    by: number,
+    bw: number,
+    bh: number
+  ) => {
+    const eps = 1e-6;
+    return (
+      ax < bx + bw - eps &&
+      ax + aw > bx + eps &&
+      ay < by + bh - eps &&
+      ay + ah > by + eps
+    );
+  };
+
   const canPlaceAt = (x: number, y: number, w: number, h: number, slug?: string) => {
+    const eps = 1e-6;
     if (
-      x < bounds.minX ||
-      y < bounds.minY ||
-      x + w - 1 > bounds.maxX ||
-      y + h - 1 > bounds.maxY
+      x < bounds.minX - eps ||
+      y < bounds.minY - eps ||
+      x + w > bounds.maxX + 1 + eps ||
+      y + h > bounds.maxY + 1 + eps
     ) {
       return false;
     }
-    if (x < 0 || y < 0 || x + w > cols || y + h > rows) return false;
+    if (x < -eps || y < -eps || x + w > cols + eps || y + h > rows + eps) return false;
+    if (rectsOverlap(x, y, w, h, cityCenter.x, cityCenter.y, cityCenter.width, cityCenter.height)) {
+      return false;
+    }
     const asset = slug ? getWorldAsset(slug) : null;
-    for (let dx = 0; dx < w; dx++) {
-      for (let dy = 0; dy < h; dy++) {
-        const tx = x + dx;
-        const ty = y + dy;
-        if (isCityCenter(tx, ty)) return false;
-        const blocked = isTileBlocked(tx, ty);
-        if (blocked) {
-          const allowWater =
-            asset?.placementRules.allowedOnTerrain.includes('water') &&
-            (blocked.terrain === 'water' || blocked.terrain === 'pond');
-          if (!allowWater) return false;
-        }
-        if (getObjectAt(tx, ty, placingMode?.movingObjectId)) return false;
-      }
+    for (const blocked of world.blockedTiles) {
+      if (!rectsOverlap(x, y, w, h, blocked.x, blocked.y, 1, 1)) continue;
+      const allowWater =
+        asset?.placementRules.allowedOnTerrain.includes('water') &&
+        (blocked.terrain === 'water' || blocked.terrain === 'pond');
+      if (!allowWater) return false;
+    }
+    for (const obj of objects) {
+      if (placingMode?.movingObjectId && obj._id === placingMode.movingObjectId) continue;
+      if (rectsOverlap(x, y, w, h, obj.x, obj.y, obj.width, obj.height)) return false;
     }
     return true;
   };
@@ -210,23 +229,49 @@ export function CozyWorldCanvas({
     const gy = ((e.clientY - rect.top) / rect.height) * rows;
     if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) return null;
 
-    if (placingMode) {
-      // Center multi-tile footprints symmetrically under the cursor
-      const tx = Math.max(
-        0,
-        Math.min(cols - placingMode.width, Math.round(gx - placingMode.width / 2))
-      );
-      const ty = Math.max(
-        0,
-        Math.min(rows - placingMode.height, Math.round(gy - placingMode.height / 2))
-      );
-      return { x: tx, y: ty };
+    const cursorTileX = Math.max(0, Math.min(cols - 1, Math.floor(gx)));
+    const cursorTileY = Math.max(0, Math.min(rows - 1, Math.floor(gy)));
+
+    if (!placingMode) {
+      return { x: cursorTileX, y: cursorTileY };
     }
 
-    return {
-      x: Math.max(0, Math.min(cols - 1, Math.floor(gx))),
-      y: Math.max(0, Math.min(rows - 1, Math.floor(gy))),
-    };
+    const w = placingMode.width;
+    const h = placingMode.height;
+    const step = placingMode.isRoad ? 1 : 0.25;
+    const clampX = (x: number) =>
+      Math.round(Math.max(0, Math.min(cols - w, x)) * 4) / 4;
+    const clampY = (y: number) =>
+      Math.round(Math.max(0, Math.min(rows - h, y)) * 4) / 4;
+    const snap = (val: number) => Math.round(val / step) * step;
+
+    const idealX = clampX(snap(gx - w / 2));
+    const idealY = clampY(snap(gy - h / 2));
+
+    if (canPlaceAt(idealX, idealY, w, h, placingMode.itemSlug)) {
+      return { x: idealX, y: idealY };
+    }
+
+    // Search micro-steps around the cursor so grazing a neighboring wall hugs it cleanly
+    const maxSteps = Math.round(1 / step);
+    let best: { x: number; y: number; dist: number } | null = null;
+    for (let sx = -maxSteps; sx <= maxSteps; sx++) {
+      for (let sy = -maxSteps; sy <= maxSteps; sy++) {
+        const cx = clampX(idealX + sx * step);
+        const cy = clampY(idealY + sy * step);
+        if (!canPlaceAt(cx, cy, w, h, placingMode.itemSlug)) continue;
+        // Ensure candidate still overlaps/covers the cursor point so it never jumps away
+        if (gx < cx - 0.5 || gx > cx + w + 0.5 || gy < cy - 0.5 || gy > cy + h + 0.5) {
+          continue;
+        }
+        const dist = Math.hypot(cx + w / 2 - gx, cy + h / 2 - gy);
+        if (!best || dist < best.dist) {
+          best = { x: cx, y: cy, dist };
+        }
+      }
+    }
+
+    return best ? { x: best.x, y: best.y } : { x: idealX, y: idealY };
   };
 
   const centerAsset = getWorldAsset('city-center');
@@ -276,7 +321,7 @@ export function CozyWorldCanvas({
           onClick={(e) => {
             if (!interactive) return;
             if (dragRef.current?.moved) return;
-            const coord = coordFromMouse(e);
+            const coord = placingMode && hoverTile ? hoverTile : coordFromMouse(e);
             if (!coord) return;
             const obj = getObjectAt(coord.x, coord.y);
             if (obj && !placingMode) {

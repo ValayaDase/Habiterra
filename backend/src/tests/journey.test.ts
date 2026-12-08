@@ -3,6 +3,7 @@ import http from 'node:http';
 import mongoose from 'mongoose';
 import { createApp } from '../app';
 import { FocusSession } from '../models/FocusSession';
+import { creditCoins } from '../services/rewardService';
 import { seedMarketplaceCatalog } from '../services/seedService';
 
 const TEST_MONGO_URI = 'mongodb://127.0.0.1:27017/habiterra_test_suite';
@@ -153,13 +154,14 @@ async function runTests() {
     const initialHappiness = worldRes.data.world.cityMetrics.happinessScore;
     assert.equal(worldRes.data.world.cityMetrics.necessities.roadConnectivity, 100);
 
-    // 8. Task creation & 9. Task completion & 10. Duplicate prevention
+    // 8. Normal Task creation (+2) & 9. Completion & 10. Duplicate prevention
     const createTaskRes = await api('/api/tasks', {
       method: 'POST',
       body: JSON.stringify({
         title: 'Finish Graph Algorithms Problem Set',
         category: 'DSA',
         priority: 'high',
+        taskType: 'normal',
         estimatedMinutes: 45,
         isProjectMilestone: true,
       }),
@@ -168,17 +170,24 @@ async function runTests() {
     const walletBefore = (await api('/api/wallet')).data.wallet.balance;
 
     const completeTaskRes = await api(`/api/tasks/${taskId}/complete`, { method: 'POST' });
-    assert.ok(completeTaskRes.data.coinsAwarded > 0);
+    assert.equal(completeTaskRes.data.coinsAwarded, 2, 'Normal task awards exactly 2 coins');
     const duplicateCompleteRes = await api(`/api/tasks/${taskId}/complete`, { method: 'POST' });
     assert.equal(duplicateCompleteRes.data.coinsAwarded, 0);
 
-    // 11. Focus timer completion & 12. Wallet update
+    // 11. Focus timer completion on normal task -> 0 extra coins; Daily Consistency focus -> +10 coins
+    const normalFocusTarget = await api('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Graph Algorithms Deep Sprint',
+        category: 'DSA',
+        taskType: 'normal',
+        estimatedMinutes: 30,
+      }),
+    });
     const startFocusRes = await api('/api/focus/start', {
       method: 'POST',
       body: JSON.stringify({
-        taskId,
-        title: 'Graph Algorithms Deep Sprint',
-        category: 'DSA',
+        taskId: normalFocusTarget.data.task._id,
         plannedMinutes: 30,
       }),
     });
@@ -190,8 +199,36 @@ async function runTests() {
       },
     });
     const completeFocusRes = await api(`/api/focus/${sessionId}/complete`, { method: 'POST' });
-    assert.equal(completeFocusRes.data.coinsAwarded, 25);
-    assert.ok((await api('/api/wallet')).data.wallet.balance > walletBefore);
+    assert.equal(completeFocusRes.data.coinsAwarded, 0, 'Focus on normal task awards 0 extra coins');
+
+    const dailyTaskRes = await api('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Daily DSA Consistency',
+        category: 'DSA',
+        taskType: 'consistency',
+        requiredDailyFocusMinutes: 15,
+        requiredDailySessions: 1,
+      }),
+    });
+    const dailyFocusRes = await api('/api/focus/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        taskId: dailyTaskRes.data.task._id,
+        plannedMinutes: 15,
+      }),
+    });
+    await FocusSession.findByIdAndUpdate(dailyFocusRes.data.session._id, {
+      $set: {
+        startedAt: new Date(Date.now() - 15 * 60 * 1000),
+        lastResumedAt: new Date(Date.now() - 15 * 60 * 1000),
+      },
+    });
+    const completeDailyRes = await api(`/api/focus/${dailyFocusRes.data.session._id}/complete`, {
+      method: 'POST',
+    });
+    assert.equal(completeDailyRes.data.coinsAwarded, 10, 'Qualifying consistency focus awards 10 coins');
+    assert.equal((await api('/api/wallet')).data.wallet.balance, walletBefore + 12);
 
     // 14. Insufficient balance handling (Hospital costs 1000 coins)
     const failBuyRes = await api('/api/marketplace/purchase', {
@@ -214,12 +251,14 @@ async function runTests() {
       'Purchasing into inventory must not change city happiness until placed'
     );
 
-    // Complete one more task (+30 coins) so Maya has enough coins for Corner Shop (130)
-    const extraTask = await api('/api/tasks', {
-      method: 'POST',
-      body: JSON.stringify({ title: 'OS Lecture Summary', category: 'Academics', priority: 'medium', estimatedMinutes: 30 }),
+    // Fund remaining city-building test budget for purchasing Corner Shop + Territory Expansion
+    await creditCoins({
+      userId: regRes.data.user.id,
+      amount: 400,
+      category: 'Test City Budget',
+      description: 'World economy journey verification budget',
+      bypassDailyCap: true,
     });
-    await api(`/api/tasks/${extraTask.data.task._id}/complete`, { method: 'POST' });
 
     // Purchase 2 roads (30 coins) and a Corner Shop (130 coins)
     const buyRoadRes = await api('/api/marketplace/purchase', {

@@ -180,6 +180,9 @@ export const tasksApi = {
     description?: string;
     category: TaskCategory;
     priority: TaskPriority;
+    taskType?: 'normal' | 'consistency';
+    requiredDailyFocusMinutes?: number;
+    requiredDailySessions?: number;
     dueDate?: string;
     estimatedMinutes: number;
     isRecurring?: boolean;
@@ -270,9 +273,9 @@ export const focusApi = {
     return data;
   },
   start: async (payload: {
-    taskId?: string;
-    title: string;
-    category: TaskCategory;
+    taskId: string;
+    title?: string;
+    category?: TaskCategory;
     plannedMinutes: number;
   }) => {
     const { data } = await apiClient.post<{ success: boolean; session: FocusSessionItem }>(
@@ -298,6 +301,14 @@ export const focusApi = {
       success: boolean;
       alreadyCompleted: boolean;
       session: FocusSessionItem;
+      task?: TaskItem | null;
+      dailyProgress?: {
+        focusMinutesToday: number;
+        requiredFocusMinutes: number;
+        sessionsToday: number;
+        requiredSessions: number;
+        completedToday: boolean;
+      } | null;
       rewardEligible: boolean;
       coinsAwarded: number;
       walletBalance: number;
@@ -305,11 +316,14 @@ export const focusApi = {
     }>(`/focus/${id}/complete`);
     return data;
   },
-  cancel: async (id: string) => {
-    const { data } = await apiClient.post<{ success: boolean; session: FocusSessionItem }>(
-      `/focus/${id}/cancel`
-    );
-    return data.session;
+  cancel: async (id: string, reason?: string) => {
+    const { data } = await apiClient.post<{
+      success: boolean;
+      session: FocusSessionItem;
+      coinsAwarded: number;
+      message: string;
+    }>(`/focus/${id}/cancel`, reason ? { reason } : {});
+    return data;
   },
 };
 
@@ -461,6 +475,29 @@ export const consistencyApi = {
         tasksMissed: number;
         focusMinutes: number;
         focusSessions: number;
+      };
+      dailyConsistencySummary?: {
+        dateKey: string;
+        completedToday: boolean;
+        requiredFocusMinutes: number;
+        completedFocusMinutes: number;
+        remainingFocusMinutes: number;
+        dailyRewardCoins: number;
+        dailyRewardEarnedToday: boolean;
+        streakDays: number;
+        tasks: Array<{
+          taskId: string;
+          title: string;
+          category: TaskCategory;
+          requiredFocusMinutes: number;
+          requiredSessions: number;
+          completedFocusMinutes: number;
+          completedSessions: number;
+          remainingMinutes: number;
+          completedToday: boolean;
+          rewardClaimedToday: boolean;
+          dailyRewardCoins: number;
+        }>;
       };
       recoveryMissions: RecoveryMissionEntry[];
       history: ConsistencyLogEntry[];

@@ -1,19 +1,19 @@
 import { Types } from 'mongoose';
 import { Achievement } from '../models/Achievement';
 import { Wallet, IWallet } from '../models/Wallet';
-import { WalletTransaction, IWalletTransaction, TransactionType } from '../models/WalletTransaction';
+import {
+  IWalletTransaction,
+  RewardType,
+  TransactionType,
+  WalletTransaction,
+} from '../models/WalletTransaction';
 import { AppError, getDayKey } from '../utils/appHelpers';
 
 export const REWARD_CONFIG = {
   DAILY_COIN_CAP: 500,
-  FOCUS_15_MIN: 10,
-  FOCUS_25_MIN: 18,
-  FOCUS_30_DSA: 25,
-  FOCUS_50_MIN: 40,
-  TASK_DEFAULT: 25,
-  TASK_ASSIGNMENT: 30,
-  PROJECT_MILESTONE: 50,
-  DAILY_GOALS_BONUS: 40,
+  NORMAL_TASK_COINS: 2,
+  DAILY_CONSISTENCY_COINS: 10,
+  FOCUS_STANDALONE_COINS: 0,
   SEVEN_DAY_STREAK_BONUS: 100,
   RECOVERY_MISSION_DEFAULT: 20,
 } as const;
@@ -40,6 +40,10 @@ export async function creditCoins(params: {
   description: string;
   referenceType?: string;
   referenceId?: string;
+  taskId?: string | Types.ObjectId;
+  focusSessionId?: string | Types.ObjectId;
+  rewardType?: RewardType;
+  rewardDate?: string;
   idempotencyKey?: string;
   type?: Exclude<TransactionType, 'spend'>;
   bypassDailyCap?: boolean;
@@ -51,6 +55,10 @@ export async function creditCoins(params: {
     description,
     referenceType,
     referenceId,
+    taskId,
+    focusSessionId,
+    rewardType = 'other',
+    rewardDate,
     idempotencyKey,
     type = 'earn',
     bypassDailyCap = false,
@@ -92,6 +100,35 @@ export async function creditCoins(params: {
     }
   }
 
+  // Reserve idempotencyKey in WalletTransaction FIRST before crediting wallet so concurrent
+  // simultaneous requests cannot both pass and double-credit the wallet.
+  let tx: IWalletTransaction;
+  try {
+    tx = await WalletTransaction.create({
+      userId,
+      type,
+      amount: actualAmount,
+      balanceAfter: wallet.balance + actualAmount,
+      category,
+      description,
+      referenceType,
+      referenceId,
+      taskId: taskId ? new Types.ObjectId(taskId) : undefined,
+      focusSessionId: focusSessionId ? new Types.ObjectId(focusSessionId) : undefined,
+      rewardType,
+      rewardDate,
+      idempotencyKey,
+    });
+  } catch (err: unknown) {
+    const mongoErr = err as { code?: number };
+    if (mongoErr?.code === 11000 && idempotencyKey) {
+      const existingTx = await WalletTransaction.findOne({ idempotencyKey });
+      const latestWallet = await ensureWallet(userId);
+      return { wallet: latestWallet, transaction: existingTx, awarded: 0, capped: false };
+    }
+    throw err;
+  }
+
   const incUpdate: Record<string, number> = {
     balance: actualAmount,
     totalEarned: actualAmount,
@@ -110,17 +147,10 @@ export async function creditCoins(params: {
     throw new AppError('Wallet not found', 404, 'WALLET_NOT_FOUND');
   }
 
-  const tx = await WalletTransaction.create({
-    userId,
-    type,
-    amount: actualAmount,
-    balanceAfter: updatedWallet.balance,
-    category,
-    description,
-    referenceType,
-    referenceId,
-    idempotencyKey,
-  });
+  if (tx.balanceAfter !== updatedWallet.balance) {
+    tx.balanceAfter = updatedWallet.balance;
+    await tx.save();
+  }
 
   return { wallet: updatedWallet, transaction: tx, awarded: actualAmount, capped };
 }
@@ -219,20 +249,55 @@ export async function unlockAchievement(params: {
   return { achievement, newlyUnlocked: true };
 }
 
-export function calculateTaskReward(category: string, isProjectMilestone: boolean, estimatedMinutes: number): number {
-  if (isProjectMilestone) return REWARD_CONFIG.PROJECT_MILESTONE;
-  if (category === 'Academics') return REWARD_CONFIG.TASK_ASSIGNMENT;
-  if (estimatedMinutes >= 45) return 30;
-  return REWARD_CONFIG.TASK_DEFAULT;
+export async function awardNormalTaskReward(params: {
+  userId: string | Types.ObjectId;
+  taskId: string | Types.ObjectId;
+  taskTitle: string;
+}) {
+  const { userId, taskId, taskTitle } = params;
+  return creditCoins({
+    userId,
+    amount: REWARD_CONFIG.NORMAL_TASK_COINS,
+    category: 'Normal Task',
+    description: `Completed normal task: ${taskTitle}`,
+    referenceType: 'Task',
+    referenceId: taskId.toString(),
+    taskId,
+    rewardType: 'normal_task',
+    rewardDate: getDayKey(),
+    idempotencyKey: `normal_task:${taskId.toString()}`,
+  });
 }
 
-export function calculateFocusReward(category: string, actualMinutes: number): number {
-  if (actualMinutes < 10) return 0;
-  if (category === 'DSA' && actualMinutes >= 28) {
-    return REWARD_CONFIG.FOCUS_30_DSA;
-  }
-  if (actualMinutes >= 48) return REWARD_CONFIG.FOCUS_50_MIN;
-  if (actualMinutes >= 24) return REWARD_CONFIG.FOCUS_25_MIN;
-  if (actualMinutes >= 14) return REWARD_CONFIG.FOCUS_15_MIN;
-  return 6;
+export async function awardDailyConsistencyReward(params: {
+  userId: string | Types.ObjectId;
+  taskId: string | Types.ObjectId;
+  taskTitle: string;
+  focusSessionId?: string | Types.ObjectId;
+  dateKey?: string;
+}) {
+  const { userId, taskId, taskTitle, focusSessionId, dateKey = getDayKey() } = params;
+  return creditCoins({
+    userId,
+    amount: REWARD_CONFIG.DAILY_CONSISTENCY_COINS,
+    category: 'Daily Consistency',
+    description: `Completed daily consistency task (${dateKey}): ${taskTitle}`,
+    referenceType: 'DailyConsistency',
+    referenceId: `${taskId.toString()}:${dateKey}`,
+    taskId,
+    focusSessionId,
+    rewardType: 'daily_consistency',
+    rewardDate: dateKey,
+    idempotencyKey: `daily_consistency:${userId.toString()}:${dateKey}`,
+  });
+}
+
+export function calculateTaskReward(taskType: 'normal' | 'consistency' = 'normal'): number {
+  return taskType === 'consistency'
+    ? REWARD_CONFIG.DAILY_CONSISTENCY_COINS
+    : REWARD_CONFIG.NORMAL_TASK_COINS;
+}
+
+export function calculateFocusReward(): number {
+  return REWARD_CONFIG.FOCUS_STANDALONE_COINS;
 }

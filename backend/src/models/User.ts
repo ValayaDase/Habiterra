@@ -45,7 +45,7 @@ const userSchema = new Schema<IUser>(
     },
     passwordHash: { type: String, select: false },
     googleId: { type: String, sparse: true, index: true },
-    avatarUrl: { type: String, default: '' },
+    avatarUrl: { type: String, default: '/assets/profiles/profile1.png' },
     college: { type: String, default: '', trim: true, maxlength: 140 },
     course: { type: String, default: '', trim: true, maxlength: 120 },
     academicYear: { type: String, default: '', trim: true, maxlength: 40 },

@@ -25,6 +25,7 @@ import {
   applyScheduleSchema,
   approveSubtasksSchema,
   createTaskSchema,
+  interruptFocusSchema,
   startFocusSchema,
   updateTaskSchema,
 } from '../validators/schemas';
@@ -49,4 +50,5 @@ focusRouter.post('/start', validateBody(startFocusSchema), startFocusSession);
 focusRouter.post('/:id/pause', pauseFocusSession);
 focusRouter.post('/:id/resume', resumeFocusSession);
 focusRouter.post('/:id/complete', completeFocusSession);
-focusRouter.post('/:id/cancel', cancelFocusSession);
+focusRouter.post('/:id/cancel', validateBody(interruptFocusSchema), cancelFocusSession);
+focusRouter.post('/:id/interrupt', validateBody(interruptFocusSchema), cancelFocusSession);

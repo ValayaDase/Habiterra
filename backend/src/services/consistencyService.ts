@@ -180,18 +180,18 @@ export async function recordPositiveActivity(params: {
   type: 'task' | 'focus' | 'recovery';
   minutes?: number;
   qualifiesForStreak?: boolean;
+  dateKey?: string;
 }) {
-  const { userId, type, minutes = 0, qualifiesForStreak = true } = params;
+  const { userId, type, minutes = 0, qualifiesForStreak = true, dateKey } = params;
   const world = await initializeStarterWorld(userId);
-  const todayKey = getDayKey();
+  const todayKey = dateKey || getDayKey();
 
   const existingTodayLog = await ConsistencyLog.findOne({ userId, dateKey: todayKey });
   const alreadyQualifiedToday = Boolean(existingTodayLog?.productiveDayQualified);
 
-  // Meaningful productive day check: planned priority/meaningful task OR >=10m focus OR recovery
   const qualifiesNow =
     qualifiesForStreak &&
-    (type === 'task' || type === 'recovery' || (type === 'focus' && minutes >= 10));
+    (type === 'task' || type === 'recovery' || (type === 'focus' && minutes > 0));
 
   if (qualifiesNow && !alreadyQualifiedToday) {
     if (world.lastActiveDate && world.lastActiveDate !== todayKey) {
@@ -253,25 +253,6 @@ export async function recordPositiveActivity(params: {
 
   // Evaluate 15 / 30 / 60 / 100-day permanent milestone rewards
   await evaluateConsistencyMilestones(userId, world);
-
-  // Daily goal bonus (3+ tasks completed today)
-  const todayCompletedTasks = await Task.countDocuments({
-    userId,
-    status: 'completed',
-    completedAt: { $gte: startOfDay() },
-  });
-  if (todayCompletedTasks >= 3) {
-    await creditCoins({
-      userId,
-      amount: REWARD_CONFIG.DAILY_GOALS_BONUS,
-      category: 'Daily Bonus',
-      description: `Completed daily commitment goal (${todayCompletedTasks} tasks today)`,
-      referenceType: 'DailyGoal',
-      referenceId: todayKey,
-      idempotencyKey: `daily_goal:${userId.toString()}:${todayKey}`,
-      type: 'bonus',
-    });
-  }
 
   return world;
 }
@@ -462,28 +443,69 @@ export async function getConsistencyOverview(userId: string | Types.ObjectId) {
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
 
-  const [completedWeek, missedWeek, focusWeek, logs] = await Promise.all([
-    Task.countDocuments({
-      userId,
-      status: 'completed',
-      completedAt: { $gte: startOfDay(sevenDaysAgo) },
-    }),
-    Task.countDocuments({
-      userId,
-      status: 'missed',
-      updatedAt: { $gte: startOfDay(sevenDaysAgo) },
-    }),
-    FocusSession.find({
-      userId,
-      status: 'completed',
-      completedAt: { $gte: startOfDay(sevenDaysAgo) },
-    }),
-    ConsistencyLog.find({ userId }).sort({ dateKey: -1 }).limit(30),
-  ]);
+  const [completedWeek, missedWeek, focusWeek, logs, consistencyTasks, todaySessions] =
+    await Promise.all([
+      Task.countDocuments({
+        userId,
+        status: 'completed',
+        completedAt: { $gte: startOfDay(sevenDaysAgo) },
+      }),
+      Task.countDocuments({
+        userId,
+        status: 'missed',
+        updatedAt: { $gte: startOfDay(sevenDaysAgo) },
+      }),
+      FocusSession.find({
+        userId,
+        status: 'completed',
+        completedAt: { $gte: startOfDay(sevenDaysAgo) },
+      }),
+      ConsistencyLog.find({ userId }).sort({ dateKey: -1 }).limit(30),
+      Task.find({ userId, taskType: 'consistency' }).sort({ createdAt: 1 }),
+      FocusSession.find({
+        userId,
+        status: 'completed',
+        completedAt: { $gte: startOfDay() },
+      }),
+    ]);
 
   const weeklyFocusMinutes = focusWeek.reduce((sum, s) => sum + (s.actualMinutes || 0), 0);
   const todayKey = getDayKey();
   const todayLog = logs.find((l) => l.dateKey === todayKey) || null;
+
+  const dailyTasksProgress = consistencyTasks.map((t) => {
+    const tId = t._id.toString();
+    const matchingSessions = todaySessions.filter((s) => s.taskId?.toString() === tId);
+    const focusMinutesToday = matchingSessions.reduce(
+      (sum, s) => sum + (s.actualDuration || s.actualMinutes || 0),
+      0
+    );
+    const historyEntry = (t.dailyCompletionHistory || []).find((h) => h.dateKey === todayKey);
+    const requiredMin = t.requiredDailyFocusMinutes || 15;
+    const requiredSess = t.requiredDailySessions || 1;
+    const completedToday = Boolean(historyEntry);
+
+    return {
+      taskId: tId,
+      title: t.title,
+      category: t.category,
+      requiredFocusMinutes: requiredMin,
+      requiredSessions: requiredSess,
+      completedFocusMinutes: Math.max(focusMinutesToday, historyEntry?.focusMinutes || 0),
+      completedSessions: Math.max(matchingSessions.length, historyEntry?.sessionsCount || 0),
+      remainingMinutes: Math.max(
+        0,
+        requiredMin - Math.max(focusMinutesToday, historyEntry?.focusMinutes || 0)
+      ),
+      completedToday,
+      rewardClaimedToday: Boolean(historyEntry?.rewardClaimed),
+      dailyRewardCoins: REWARD_CONFIG.DAILY_CONSISTENCY_COINS,
+    };
+  });
+
+  const requiredFocusMinutes = dailyTasksProgress.reduce((s, d) => s + d.requiredFocusMinutes, 0);
+  const completedFocusMinutes = dailyTasksProgress.reduce((s, d) => s + d.completedFocusMinutes, 0);
+  const dailyRewardEarnedToday = dailyTasksProgress.some((d) => d.rewardClaimedToday);
   const checkInGuidance = todayLog?.energyLevel
     ? buildEnergyRecommendations({
         energyLevel: todayLog.energyLevel,
@@ -517,6 +539,17 @@ export async function getConsistencyOverview(userId: string | Types.ObjectId) {
       tasksMissed: missedWeek,
       focusMinutes: weeklyFocusMinutes,
       focusSessions: focusWeek.length,
+    },
+    dailyConsistencySummary: {
+      dateKey: todayKey,
+      completedToday: dailyTasksProgress.some((d) => d.completedToday),
+      requiredFocusMinutes: requiredFocusMinutes || 15,
+      completedFocusMinutes,
+      remainingFocusMinutes: Math.max(0, (requiredFocusMinutes || 15) - completedFocusMinutes),
+      dailyRewardCoins: REWARD_CONFIG.DAILY_CONSISTENCY_COINS,
+      dailyRewardEarnedToday,
+      streakDays: world.streakDays,
+      tasks: dailyTasksProgress,
     },
     recoveryMissions,
     history: logs.reverse(),

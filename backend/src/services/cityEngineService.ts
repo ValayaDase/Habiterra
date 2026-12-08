@@ -93,16 +93,34 @@ export async function evaluateCitySimulation(world: IWorld): Promise<ICityMetric
       hasRoad = true;
     } else {
       totalBuildingsRequiringRoad += 1;
-      outer: for (let dx = 0; dx < obj.width; dx++) {
-        for (let dy = 0; dy < obj.height; dy++) {
-          const tx = obj.x + dx;
-          const ty = obj.y + dy;
-          for (const [ox, oy] of dirs) {
-            const pKey = key(tx + ox, ty + oy);
-            if (connectedRoads.has(pKey) || centerTiles.has(pKey)) {
-              hasRoad = true;
-              break outer;
-            }
+      const isOrthogonallyNear = (
+        ax: number,
+        ay: number,
+        aw: number,
+        ah: number,
+        bx: number,
+        by: number,
+        bw: number,
+        bh: number
+      ) => {
+        const gapX = Math.max(0, bx - (ax + aw), ax - (bx + bw));
+        const gapY = Math.max(0, by - (ay + ah), ay - (by + bh));
+        const overlapX = Math.min(ax + aw, bx + bw) - Math.max(ax, bx);
+        const overlapY = Math.min(ay + ah, by + bh) - Math.max(ay, by);
+        return (
+          (gapX <= 0.5 && overlapY > 0.05) ||
+          (gapY <= 0.5 && overlapX > 0.05)
+        );
+      };
+
+      if (isOrthogonallyNear(obj.x, obj.y, obj.width, obj.height, cc.x, cc.y, cc.width, cc.height)) {
+        hasRoad = true;
+      } else {
+        for (const rKey of connectedRoads) {
+          const [rx, ry] = rKey.split(',').map(Number);
+          if (isOrthogonallyNear(obj.x, obj.y, obj.width, obj.height, rx, ry, 1, 1)) {
+            hasRoad = true;
+            break;
           }
         }
       }

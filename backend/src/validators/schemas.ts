@@ -87,6 +87,9 @@ export const createTaskSchema = z.object({
     .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'])
     .default('Academics'),
   priority: z.enum(['low', 'medium', 'high']).default('medium'),
+  taskType: z.enum(['normal', 'consistency']).optional().default('normal'),
+  requiredDailyFocusMinutes: z.number().int().min(1).max(480).optional().default(15),
+  requiredDailySessions: z.number().int().min(1).max(10).optional().default(1),
   dueDate: z.string().or(z.date()).optional(),
   estimatedMinutes: z.number().int().min(5).max(480).default(30),
   isRecurring: z.boolean().optional().default(false),
@@ -170,12 +173,20 @@ export const recordQuizSchema = z.object({
 });
 
 export const startFocusSchema = z.object({
-  taskId: z.string().optional(),
-  title: z.string().trim().min(2, 'Session title is required').max(160),
+  taskId: z.string().min(1, 'Please select a task for your focus session'),
+  title: z.string().trim().min(2, 'Session title is required').max(160).optional(),
   category: z
     .enum(['Academics', 'DSA', 'Development', 'Aptitude', 'Projects', 'Personal'])
-    .default('Academics'),
-  plannedMinutes: z.number().int().min(1).max(180),
+    .optional(),
+  plannedMinutes: z.number().int().min(1).max(180).optional(),
+  selectedDuration: z.number().int().min(1).max(180).optional(),
+}).refine((val) => (val.plannedMinutes ?? val.selectedDuration) !== undefined, {
+  message: 'Focus duration is required',
+  path: ['plannedMinutes'],
+});
+
+export const interruptFocusSchema = z.object({
+  reason: z.string().trim().max(240).optional(),
 });
 
 export const purchaseSchema = z.object({
@@ -184,9 +195,17 @@ export const purchaseSchema = z.object({
   idempotencyKey: z.string().min(6).max(120).optional(),
 });
 
+const quarterGridCoord = z
+  .number()
+  .min(0)
+  .max(35)
+  .refine((v) => Math.abs(v * 4 - Math.round(v * 4)) < 1e-6, {
+    message: 'Coordinate must align to the 0.25-tile placement grid',
+  });
+
 export const placeInventorySchema = z.object({
-  x: z.number().int().min(0).max(35),
-  y: z.number().int().min(0).max(35),
+  x: quarterGridCoord,
+  y: quarterGridCoord,
   rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().default(0),
 });
 
@@ -195,8 +214,8 @@ export const updateWorldLayoutSchema = z.object({
   objects: z.array(
     z.object({
       id: z.string().min(1),
-      x: z.number().int().min(0).max(35),
-      y: z.number().int().min(0).max(35),
+      x: quarterGridCoord,
+      y: quarterGridCoord,
       rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
     })
   ),

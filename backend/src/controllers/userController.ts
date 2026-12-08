@@ -33,7 +33,11 @@ export async function updateProfile(req: AuthRequest, res: Response, next: NextF
 
     for (const field of fields) {
       if (req.body[field] !== undefined) {
-        (user as unknown as Record<string, unknown>)[field] = req.body[field];
+        if (field === 'avatarUrl') {
+          user.avatarUrl = String(req.body.avatarUrl).trim() || '/assets/profiles/profile1.png';
+        } else {
+          (user as unknown as Record<string, unknown>)[field] = req.body[field];
+        }
       }
     }
 
@@ -45,7 +49,7 @@ export async function updateProfile(req: AuthRequest, res: Response, next: NextF
         id: user._id.toString(),
         fullName: user.fullName,
         email: user.email,
-        avatarUrl: user.avatarUrl,
+        avatarUrl: user.avatarUrl || '/assets/profiles/profile1.png',
         college: user.college,
         course: user.course,
         academicYear: user.academicYear,

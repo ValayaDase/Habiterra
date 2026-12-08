@@ -146,6 +146,25 @@ async function seedStarterObjectsForWorld(userId: string | Types.ObjectId, world
   await evaluateCitySimulation(world);
 }
 
+function rectsOverlap(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number
+): boolean {
+  const eps = 1e-6;
+  return (
+    ax < bx + bw - eps &&
+    ax + aw > bx + eps &&
+    ay < by + bh - eps &&
+    ay + ah > by + eps
+  );
+}
+
 export function checkTileAvailability(params: {
   world: IWorld;
   objects: Array<{ _id?: Types.ObjectId; x: number; y: number; width: number; height: number }>;
@@ -157,6 +176,7 @@ export function checkTileAvailability(params: {
   allowWaterTerrain?: boolean;
 }): void {
   const { world, objects, x, y, width, height, ignoreObjectId, allowWaterTerrain = false } = params;
+  const eps = 1e-6;
 
   const bounds = world.unlockedBounds || {
     minX: 0,
@@ -166,10 +186,10 @@ export function checkTileAvailability(params: {
   };
 
   if (
-    x < bounds.minX ||
-    y < bounds.minY ||
-    x + width - 1 > bounds.maxX ||
-    y + height - 1 > bounds.maxY
+    x < bounds.minX - eps ||
+    y < bounds.minY - eps ||
+    x + width > bounds.maxX + 1 + eps ||
+    y + height > bounds.maxY + 1 + eps
   ) {
     throw new AppError(
       'This spot is outside your currently unlocked city area. Expand your territory to build here!',
@@ -178,50 +198,40 @@ export function checkTileAvailability(params: {
     );
   }
 
-  if (x < 0 || y < 0 || x + width > world.gridWidth || y + height > world.gridHeight) {
+  if (x < -eps || y < -eps || x + width > world.gridWidth + eps || y + height > world.gridHeight + eps) {
     throw new AppError('Placement is outside the available city boundary.', 400, 'OUT_OF_BOUNDS');
   }
 
-  for (let dx = 0; dx < width; dx++) {
-    for (let dy = 0; dy < height; dy++) {
-      const tx = x + dx;
-      const ty = y + dy;
+  const cc = world.cityCenter;
+  if (rectsOverlap(x, y, width, height, cc.x, cc.y, cc.width, cc.height)) {
+    throw new AppError(
+      'Cannot place objects directly on top of the City Center Plaza.',
+      400,
+      'CITY_CENTER_OCCUPIED'
+    );
+  }
 
-      const cc = world.cityCenter;
-      if (tx >= cc.x && tx < cc.x + cc.width && ty >= cc.y && ty < cc.y + cc.height) {
-        throw new AppError(
-          'Cannot place objects directly on top of the City Center Plaza.',
-          400,
-          'CITY_CENTER_OCCUPIED'
-        );
-      }
+  for (const blocked of world.blockedTiles) {
+    if (!rectsOverlap(x, y, width, height, blocked.x, blocked.y, 1, 1)) continue;
+    if (!(allowWaterTerrain && (blocked.terrain === 'water' || blocked.terrain === 'pond'))) {
+      throw new AppError(
+        `Coordinate (${x}, ${y}) overlaps ${blocked.terrain} terrain and cannot hold structures.`,
+        400,
+        'BLOCKED_TERRAIN'
+      );
+    }
+  }
 
-      const blocked = world.blockedTiles.find((t) => t.x === tx && t.y === ty);
-      if (
-        blocked &&
-        !(allowWaterTerrain && (blocked.terrain === 'water' || blocked.terrain === 'pond'))
-      ) {
-        throw new AppError(
-          `Coordinate (${tx}, ${ty}) is ${blocked.terrain} terrain and cannot hold structures.`,
-          400,
-          'BLOCKED_TERRAIN'
-        );
-      }
-
-      for (const obj of objects) {
-        if (ignoreObjectId && obj._id?.toString() === ignoreObjectId) {
-          continue;
-        }
-        const overlapsX = tx >= obj.x && tx < obj.x + obj.width;
-        const overlapsY = ty >= obj.y && ty < obj.y + obj.height;
-        if (overlapsX && overlapsY) {
-          throw new AppError(
-            `Coordinate (${tx}, ${ty}) is already occupied by another object.`,
-            400,
-            'TILE_OCCUPIED'
-          );
-        }
-      }
+  for (const obj of objects) {
+    if (ignoreObjectId && obj._id?.toString() === ignoreObjectId) {
+      continue;
+    }
+    if (rectsOverlap(x, y, width, height, obj.x, obj.y, obj.width, obj.height)) {
+      throw new AppError(
+        `Coordinate (${x}, ${y}) overlaps an already placed object.`,
+        400,
+        'TILE_OCCUPIED'
+      );
     }
   }
 }

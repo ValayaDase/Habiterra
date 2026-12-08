@@ -10,6 +10,17 @@ export type TaskCategory =
 
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type TaskStatus = 'pending' | 'completed' | 'missed';
+export type TaskType = 'normal' | 'consistency';
+
+export interface IDailyCompletionEntry {
+  dateKey: string;
+  completedAt: Date;
+  focusMinutes: number;
+  sessionsCount: number;
+  rewardClaimed: boolean;
+  coinsAwarded: number;
+  focusSessionIds: string[];
+}
 
 export interface ITask extends Document {
   userId: Types.ObjectId;
@@ -18,6 +29,10 @@ export interface ITask extends Document {
   category: TaskCategory;
   priority: TaskPriority;
   status: TaskStatus;
+  taskType: TaskType;
+  requiredDailyFocusMinutes: number;
+  requiredDailySessions: number;
+  dailyCompletionHistory: IDailyCompletionEntry[];
   dueDate: Date;
   estimatedMinutes: number;
   isRecurring: boolean;
@@ -58,6 +73,28 @@ const taskSchema = new Schema<ITask>(
       enum: ['pending', 'completed', 'missed'],
       default: 'pending',
       index: true,
+    },
+    taskType: {
+      type: String,
+      enum: ['normal', 'consistency'],
+      default: 'normal',
+      index: true,
+    },
+    requiredDailyFocusMinutes: { type: Number, default: 15, min: 1, max: 480 },
+    requiredDailySessions: { type: Number, default: 1, min: 1, max: 10 },
+    dailyCompletionHistory: {
+      type: [
+        {
+          dateKey: { type: String, required: true },
+          completedAt: { type: Date, required: true, default: Date.now },
+          focusMinutes: { type: Number, default: 0 },
+          sessionsCount: { type: Number, default: 0 },
+          rewardClaimed: { type: Boolean, default: false },
+          coinsAwarded: { type: Number, default: 0 },
+          focusSessionIds: { type: [String], default: [] },
+        },
+      ],
+      default: [],
     },
     dueDate: { type: Date, required: true, index: true },
     estimatedMinutes: { type: Number, default: 30, min: 5, max: 480 },

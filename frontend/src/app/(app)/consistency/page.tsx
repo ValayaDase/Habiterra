@@ -156,6 +156,105 @@ export default function ConsistencyPage() {
         </div>
       </div>
 
+      {/* Today's Daily Consistency Requirement */}
+      {data.dailyConsistencySummary && (
+        <div className="habiterra-panel p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-bold text-[#244B3C] inline-flex items-center gap-2">
+                <Flame className="h-5 w-5" />
+                Today&apos;s Daily Consistency ({data.dailyConsistencySummary.dateKey})
+              </h3>
+              <p className="text-xs text-[#907B67]">
+                Complete your daily focus requirement to earn +10 Coins once per calendar day and grow your streak.
+              </p>
+            </div>
+            <span
+              className={`rounded-full px-3.5 py-1 text-xs font-bold ${
+                data.dailyConsistencySummary.completedToday
+                  ? 'bg-[#244B3C] text-[#FFFDF9]'
+                  : 'bg-[#F3DEDC] text-[#594536]'
+              }`}
+            >
+              {data.dailyConsistencySummary.completedToday
+                ? 'Completed Today (+10 Coins Earned)'
+                : `${data.dailyConsistencySummary.remainingFocusMinutes}m Remaining`}
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-4 text-xs">
+            <div className="rounded-2xl bg-[#F7F1E8] p-3.5">
+              <p className="text-[#907B67]">Required Duration</p>
+              <p className="mt-1 text-lg font-extrabold text-[#244B3C]">
+                {data.dailyConsistencySummary.requiredFocusMinutes} min
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#F7F1E8] p-3.5">
+              <p className="text-[#907B67]">Completed Focus</p>
+              <p className="mt-1 text-lg font-extrabold text-[#244B3C]">
+                {data.dailyConsistencySummary.completedFocusMinutes} min
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#F7F1E8] p-3.5">
+              <p className="text-[#907B67]">Daily Reward</p>
+              <p className="mt-1 text-lg font-extrabold text-[#244B3C]">
+                +{data.dailyConsistencySummary.dailyRewardCoins} Coins
+              </p>
+            </div>
+            <div className="rounded-2xl bg-[#F7F1E8] p-3.5">
+              <p className="text-[#907B67]">Current Streak</p>
+              <p className="mt-1 text-lg font-extrabold text-[#244B3C]">
+                {data.dailyConsistencySummary.streakDays} day(s)
+              </p>
+            </div>
+          </div>
+
+          {data.dailyConsistencySummary.tasks.length === 0 ? (
+            <div className="rounded-2xl bg-[#F7F1E8] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="text-[#594536]">
+                No Daily Consistency tasks yet. Create one in Tasks and pair it with Focus Sessions!
+              </span>
+              <Link
+                href="/tasks"
+                className="rounded-xl bg-[#244B3C] px-3.5 py-2 font-bold text-[#FFFDF9]"
+              >
+                Create Daily Task
+              </Link>
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {data.dailyConsistencySummary.tasks.map((dt) => (
+                <div
+                  key={dt.taskId}
+                  className="rounded-2xl border border-[#D6BFA5]/60 bg-[#FFFDF9] p-4 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="font-bold text-sm text-[#244B3C]">{dt.title}</p>
+                    <p className="text-xs text-[#907B67]">
+                      {dt.completedFocusMinutes}/{dt.requiredFocusMinutes}m · {dt.completedSessions}/
+                      {dt.requiredSessions} sessions ·{' '}
+                      {dt.completedToday ? 'Done Today' : `${dt.remainingMinutes}m left`}
+                    </p>
+                  </div>
+                  {dt.completedToday ? (
+                    <span className="rounded-full bg-[#A8B9A0]/30 px-2.5 py-1 text-[11px] font-bold text-[#19392E]">
+                      Qualified
+                    </span>
+                  ) : (
+                    <Link
+                      href={`/focus?taskId=${dt.taskId}`}
+                      className="rounded-xl bg-[#244B3C] px-3 py-1.5 text-xs font-bold text-[#FFFDF9]"
+                    >
+                      Start Focus
+                    </Link>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Permanent Consistency Milestone Rewards */}
       <div className="habiterra-panel p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

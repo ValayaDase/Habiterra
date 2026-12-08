@@ -179,6 +179,7 @@ function WorldBuilderContent() {
     }
 
     if (movingObject) {
+      const eps = 1e-6;
       const bounds = world.unlockedBounds || {
         minX: 0,
         minY: 0,
@@ -186,33 +187,57 @@ function WorldBuilderContent() {
         maxY: world.gridHeight - 1,
       };
       if (
-        x < bounds.minX ||
-        y < bounds.minY ||
-        x + movingObject.width - 1 > bounds.maxX ||
-        y + movingObject.height - 1 > bounds.maxY
+        x < bounds.minX - eps ||
+        y < bounds.minY - eps ||
+        x + movingObject.width > bounds.maxX + 1 + eps ||
+        y + movingObject.height > bounds.maxY + 1 + eps
       ) {
         pushToast('Outside your unlocked territory — expand your city (+1 row/col) to build here!', 'error');
         return;
       }
       const cc = world.cityCenter || { x: 11, y: 8, width: 2, height: 2 };
-      const hitsCenter =
-        x < cc.x + cc.width &&
-        x + movingObject.width > cc.x &&
-        y < cc.y + cc.height &&
-        y + movingObject.height > cc.y;
+      const overlapsRect = (
+        ax: number,
+        ay: number,
+        aw: number,
+        ah: number,
+        bx: number,
+        by: number,
+        bw: number,
+        bh: number
+      ) =>
+        ax < bx + bw - eps &&
+        ax + aw > bx + eps &&
+        ay < by + bh - eps &&
+        ay + ah > by + eps;
+
+      const hitsCenter = overlapsRect(
+        x,
+        y,
+        movingObject.width,
+        movingObject.height,
+        cc.x,
+        cc.y,
+        cc.width,
+        cc.height
+      );
 
       const overlaps = objects.some((o) => {
         if (o._id === movingObject._id) return false;
-        const xOverlap = x < o.x + o.width && x + movingObject.width > o.x;
-        const yOverlap = y < o.y + o.height && y + movingObject.height > o.y;
-        return xOverlap && yOverlap;
+        return overlapsRect(
+          x,
+          y,
+          movingObject.width,
+          movingObject.height,
+          o.x,
+          o.y,
+          o.width,
+          o.height
+        );
       });
       const blocked = world.blockedTiles.some(
         (b) =>
-          b.x >= x &&
-          b.x < x + movingObject.width &&
-          b.y >= y &&
-          b.y < y + movingObject.height &&
+          overlapsRect(x, y, movingObject.width, movingObject.height, b.x, b.y, 1, 1) &&
           !(
             movingObject.itemSlug === 'wooden-bridge' &&
             (b.terrain === 'water' || b.terrain === 'pond')
@@ -222,8 +247,8 @@ function WorldBuilderContent() {
         hitsCenter ||
         overlaps ||
         blocked ||
-        x + movingObject.width > world.gridWidth ||
-        y + movingObject.height > world.gridHeight
+        x + movingObject.width > world.gridWidth + eps ||
+        y + movingObject.height > world.gridHeight + eps
       ) {
         pushToast('Cannot move building onto an occupied, Town Hall, or water tile.', 'error');
         return;
@@ -310,6 +335,9 @@ function WorldBuilderContent() {
                 width: movingObject.width,
                 height: movingObject.height,
                 name: `Moving ${movingObject.itemSlug.replace(/-/g, ' ')}`,
+                isRoad:
+                  movingObject.itemSlug === 'city-road' ||
+                  movingObject.itemSlug === 'wooden-bridge',
                 movingObjectId: movingObject._id,
                 rotation: movingObject.rotation,
               }

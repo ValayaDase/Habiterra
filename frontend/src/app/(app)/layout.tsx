@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useAuth, useToast } from '@/components/providers/AppProviders';
 import { HabiterraLogo } from '@/components/ui/HabiterraLogo';
+import { UserAvatar } from '@/components/ui/ProfileAvatarPicker';
 import { CoinPill } from '@/components/ui/UiElements';
 import { economyApi } from '@/lib/api';
 
@@ -79,12 +80,6 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
     month: 'short',
     day: 'numeric',
   });
-  const initials = user.fullName
-    .split(' ')
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
 
   const handleLogout = async () => {
     await logout();
@@ -162,9 +157,7 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
               collapsed ? 'justify-center' : ''
             }`}
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#244B3C] text-xs font-bold text-[#FFFDF9]">
-              {initials}
-            </div>
+            <UserAvatar avatarUrl={user.avatarUrl} fullName={user.fullName} sizeClass="h-9 w-9" />
             {!collapsed && (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-bold text-[#244B3C]">{user.fullName}</p>
@@ -298,9 +291,11 @@ export default function AppShellLayout({ children }: { children: React.ReactNode
                   }}
                   className="flex items-center gap-2 rounded-full border border-[#D6BFA5]/60 bg-[#FFFDF9] p-1 pr-3 hover:bg-[#F7F1E8] cursor-pointer"
                 >
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#244B3C] text-[11px] font-bold text-[#FFFDF9]">
-                    {initials}
-                  </div>
+                  <UserAvatar
+                    avatarUrl={user.avatarUrl}
+                    fullName={user.fullName}
+                    sizeClass="h-7 w-7"
+                  />
                   <span className="hidden sm:inline text-xs font-semibold text-[#594536]">
                     {user.fullName.split(' ')[0]}
                   </span>

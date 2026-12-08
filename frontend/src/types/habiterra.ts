@@ -8,6 +8,7 @@ export type TaskCategory =
 
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type TaskStatus = 'pending' | 'completed' | 'missed';
+export type TaskType = 'normal' | 'consistency';
 export type IslandHealth = 'flourishing' | 'steady' | 'slowed' | 'recovering';
 
 export interface UserProfile {
@@ -44,6 +45,22 @@ export interface TaskItem {
   category: TaskCategory;
   priority: TaskPriority;
   status: TaskStatus;
+  taskType?: TaskType;
+  requiredDailyFocusMinutes?: number;
+  requiredDailySessions?: number;
+  dailyCompletionHistory?: Array<{
+    dateKey: string;
+    completedAt: string;
+    focusMinutes: number;
+    sessionsCount: number;
+    rewardClaimed: boolean;
+    coinsAwarded: number;
+  }>;
+  actualMinutes?: number;
+  todayFocusMinutes?: number;
+  todaySessionsCount?: number;
+  completedToday?: boolean;
+  rewardAmount?: number;
   dueDate: string;
   estimatedMinutes: number;
   isRecurring: boolean;
@@ -132,10 +149,22 @@ export interface IntelligenceInsightEntry {
 
 export interface FocusSessionItem {
   _id: string;
-  taskId?: string;
+  taskId?:
+    | string
+    | {
+        _id: string;
+        title: string;
+        category: TaskCategory;
+        taskType?: TaskType;
+        status?: TaskStatus;
+        requiredDailyFocusMinutes?: number;
+        requiredDailySessions?: number;
+        actualMinutes?: number;
+      };
   title: string;
   category: TaskCategory;
   plannedMinutes: number;
+  selectedDuration?: number;
   startedAt: string;
   lastResumedAt: string;
   pausedAt?: string;
@@ -144,7 +173,10 @@ export interface FocusSessionItem {
   elapsedSeconds?: number;
   completedAt?: string;
   actualMinutes: number;
-  status: 'active' | 'paused' | 'completed' | 'cancelled';
+  actualDuration?: number;
+  status: 'active' | 'paused' | 'completed' | 'interrupted' | 'cancelled';
+  interruptionReason?: string;
+  rewardType?: 'daily_consistency' | 'none';
   rewardClaimed: boolean;
   coinsAwarded: number;
 }
