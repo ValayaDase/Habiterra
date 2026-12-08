@@ -118,10 +118,10 @@ function WorldBuilderContent() {
   });
 
   const saveLayoutMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: ({ layout, worldName }: { layout: WorldObjectEntry[]; worldName?: string }) =>
       worldApi.saveLayout({
-        worldName: worldNameEdit.trim() || undefined,
-        objects: objects.map((o) => ({
+        worldName: worldName ?? (worldNameEdit.trim() || undefined),
+        objects: layout.map((o) => ({
           id: o._id,
           x: o.x,
           y: o.y,
@@ -254,25 +254,27 @@ function WorldBuilderContent() {
         return;
       }
 
-      setDraftObjects((prev) =>
-        (prev || objects).map((o) => (o._id === movingObject._id ? { ...o, x, y } : o))
+      const movedObjects = objects.map((o) =>
+        o._id === movingObject._id ? { ...o, x, y } : o
       );
+      setDraftObjects(movedObjects);
       setMovingObjectId(null);
       setHoverTile(null);
       setHasUnsavedChanges(true);
-      pushToast('Moved! Click "Save" to update road connectivity & happiness.', 'info');
+      saveLayoutMutation.mutate({ layout: movedObjects });
+      pushToast('Move saved.', 'info');
     }
   };
 
   const handleRotateSelected = () => {
     if (!selectedObject) return;
     const nextRot = (((selectedObject.rotation || 0) + 90) % 360) as 0 | 90 | 180 | 270;
-    setDraftObjects((prev) =>
-      (prev || objects).map((o) =>
-        o._id === selectedObject._id ? { ...o, rotation: nextRot } : o
-      )
+    const rotatedObjects = objects.map((o) =>
+      o._id === selectedObject._id ? { ...o, rotation: nextRot } : o
     );
+    setDraftObjects(rotatedObjects);
     setHasUnsavedChanges(true);
+    saveLayoutMutation.mutate({ layout: rotatedObjects });
   };
 
   if (worldQuery.isLoading || !world) {
@@ -416,7 +418,7 @@ function WorldBuilderContent() {
 
           {hasUnsavedChanges && (
             <button
-              onClick={() => saveLayoutMutation.mutate()}
+              onClick={() => saveLayoutMutation.mutate({ layout: objects })}
               disabled={saveLayoutMutation.isPending}
               className="inline-flex items-center gap-1 rounded-xl bg-[#244B3C] px-3.5 py-1.5 text-xs font-bold text-[#FFFDF9] hover:bg-[#19392E] cursor-pointer"
             >

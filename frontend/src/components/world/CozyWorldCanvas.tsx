@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { AlertCircle } from 'lucide-react';
 import { PixelRoadTile } from '@/components/world/WorldSprites';
 import { getTerrainTilePath, getWorldAsset } from '@/lib/worldAssetRegistry';
+import { screenToWorldCoordinates } from '@/lib/worldCoordinates';
 import type { WorldData, WorldObjectEntry } from '@/types/habiterra';
 
 const TILE_PX = 40;
@@ -219,15 +220,13 @@ export function CozyWorldCanvas({
 
   const mapSurfaceRef = useRef<HTMLDivElement | null>(null);
 
-  const coordFromMouse = (e: React.MouseEvent<HTMLDivElement>) => {
-    const el = mapSurfaceRef.current || e.currentTarget;
+  const coordFromPointer = (e: { clientX: number; clientY: number }) => {
+    const el = mapSurfaceRef.current;
+    if (!el) return null;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-
-    // Fractional tile coordinate inside the borderless scaled map surface
-    const gx = ((e.clientX - rect.left) / rect.width) * cols;
-    const gy = ((e.clientY - rect.top) / rect.height) * rows;
-    if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) return null;
+    const worldPoint = screenToWorldCoordinates(e.clientX, e.clientY, rect, cols, rows);
+    if (!worldPoint) return null;
+    const { x: gx, y: gy } = worldPoint;
 
     const cursorTileX = Math.max(0, Math.min(cols - 1, Math.floor(gx)));
     const cursorTileY = Math.max(0, Math.min(rows - 1, Math.floor(gy)));
@@ -313,15 +312,17 @@ export function CozyWorldCanvas({
       >
         <div
           ref={mapSurfaceRef}
-          onMouseMove={(e) => {
+          onPointerMove={(e) => {
             if (!interactive || !placingMode) return;
-            onTileHover?.(coordFromMouse(e));
+            onTileHover?.(coordFromPointer(e));
           }}
-          onMouseLeave={() => onTileHover?.(null)}
+          onPointerLeave={() => onTileHover?.(null)}
           onClick={(e) => {
             if (!interactive) return;
             if (dragRef.current?.moved) return;
-            const coord = placingMode && hoverTile ? hoverTile : coordFromMouse(e);
+            // Always resolve from the release/click event. Hover state may be stale on
+            // touch input, after scrolling, or when the pointer moves between frames.
+            const coord = coordFromPointer(e);
             if (!coord) return;
             const obj = getObjectAt(coord.x, coord.y);
             if (obj && !placingMode) {
@@ -336,6 +337,7 @@ export function CozyWorldCanvas({
             height: mapHeight,
             transform: `scale(${effectiveScale})`,
             transformOrigin: 'top left',
+            touchAction: interactive && placingMode ? 'none' : undefined,
             filter: health === 'slowed' ? 'saturate(0.75) brightness(0.95)' : undefined,
           }}
         >
@@ -498,7 +500,9 @@ export function CozyWorldCanvas({
                         top: (obj.y + obj.height) * TILE_PX,
                         width: spriteW,
                         height: spriteH,
-                        transform: 'translate(-50%, -100%)',
+                        // Keep the footprint anchor separate from Framer Motion's
+                        // animated transform so scale never drops the translation.
+                        translate: '-50% -100%',
                         zIndex: (obj.y + obj.height) * 10 + 20,
                       }
                 }
