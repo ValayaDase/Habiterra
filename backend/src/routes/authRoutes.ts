@@ -2,7 +2,6 @@ import { Router } from 'express';
 import {
   forgotPassword,
   getMe,
-  googleAuthStatus,
   login,
   logout,
   register,
@@ -27,6 +26,5 @@ router.post('/logout', logout);
 router.get('/me', requireAuth, getMe);
 router.post('/forgot-password', authLimiter, validateBody(forgotPasswordSchema), forgotPassword);
 router.post('/reset-password', authLimiter, validateBody(resetPasswordSchema), resetPassword);
-router.get('/google', googleAuthStatus);
 
 export default router;

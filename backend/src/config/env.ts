@@ -17,6 +17,5 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
-  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   cookieSecure: process.env.COOKIE_SECURE === 'true',
 };

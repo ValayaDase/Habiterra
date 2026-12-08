@@ -26,7 +26,6 @@ export default function LoginPage() {
   const { pushToast } = useToast();
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState('');
-  const [googleMessage, setGoogleMessage] = useState('');
 
   const {
     register,
@@ -55,15 +54,6 @@ export default function LoginPage() {
       }
     } catch (err) {
       setServerError(extractApiError(err, 'Unable to sign in. Please check your credentials.'));
-    }
-  };
-
-  const handleGoogleCheck = async () => {
-    try {
-      const res = await authApi.googleStatus();
-      setGoogleMessage(res.message);
-    } catch {
-      setGoogleMessage('Google Sign-In is currently unavailable; please use email & password.');
     }
   };
 
@@ -101,12 +91,6 @@ export default function LoginPage() {
           {serverError && (
             <div className="mb-4 rounded-2xl border border-[#EBC8C8] bg-[#F3DEDC]/70 px-4 py-3 text-sm text-[#594536]">
               {serverError}
-            </div>
-          )}
-
-          {googleMessage && (
-            <div className="mb-4 rounded-2xl border border-[#D6BFA5] bg-[#F7F1E8] px-4 py-3 text-xs text-[#594536]">
-              {googleMessage}
             </div>
           )}
 
@@ -194,13 +178,6 @@ export default function LoginPage() {
               className="w-full rounded-2xl border border-[#A8B9A0] bg-[#A8B9A0]/15 px-4 py-2.5 text-xs font-semibold text-[#19392E] hover:bg-[#A8B9A0]/25 transition cursor-pointer"
             >
               Use Seeded Demo Student (alex@habiterra.app)
-            </button>
-            <button
-              type="button"
-              onClick={handleGoogleCheck}
-              className="w-full rounded-2xl border border-[#D6BFA5] bg-[#FFFDF9] px-4 py-2.5 text-xs font-semibold text-[#594536] hover:bg-[#F7F1E8] transition cursor-pointer"
-            >
-              Continue with Google
             </button>
           </div>
 

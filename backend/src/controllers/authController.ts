@@ -114,7 +114,6 @@ export async function getMe(req: AuthRequest, res: Response, next: NextFunction)
     res.json({
       success: true,
       user: sanitizeUser(req.user),
-      googleAuthEnabled: Boolean(env.googleClientId),
     });
   } catch (err) {
     next(err);
@@ -182,12 +181,3 @@ export async function resetPassword(req: Request, res: Response, next: NextFunct
   }
 }
 
-export async function googleAuthStatus(_req: Request, res: Response) {
-  res.json({
-    success: true,
-    enabled: Boolean(env.googleClientId),
-    message: env.googleClientId
-      ? 'Google authentication is configured.'
-      : 'Google OAuth credentials are not configured in this environment. Please use email and password.',
-  });
-}

@@ -68,7 +68,6 @@ export const authApi = {
     const { data } = await apiClient.get<{
       success: boolean;
       user: UserProfile;
-      googleAuthEnabled: boolean;
     }>('/auth/me');
     return data;
   },
@@ -88,12 +87,6 @@ export const authApi = {
     const { data } = await apiClient.post<{ success: boolean; message: string }>(
       '/auth/reset-password',
       payload
-    );
-    return data;
-  },
-  googleStatus: async () => {
-    const { data } = await apiClient.get<{ success: boolean; enabled: boolean; message: string }>(
-      '/auth/google'
     );
     return data;
   },
