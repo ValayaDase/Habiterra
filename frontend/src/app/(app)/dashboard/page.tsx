@@ -1,11 +1,15 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
+  Award,
+  BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Clock,
   Coins,
@@ -15,6 +19,7 @@ import {
   Sparkles,
   Store,
   Timer,
+  TrendingUp,
 } from 'lucide-react';
 import {
   Bar,
@@ -40,15 +45,31 @@ export default function DashboardPage() {
   const { user, refreshUser } = useAuth();
   const { pushToast } = useToast();
   const queryClient = useQueryClient();
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
 
   const dashboardQuery = useQuery({
     queryKey: ['dashboard'],
     queryFn: analyticsApi.getDashboard,
   });
 
+  const overviewQuery = useQuery({
+    queryKey: ['analytics-overview'],
+    queryFn: analyticsApi.getOverview,
+  });
+
   const weeklyQuery = useQuery({
     queryKey: ['analytics-weekly'],
     queryFn: analyticsApi.getWeekly,
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: ['analytics-categories'],
+    queryFn: analyticsApi.getCategories,
+  });
+
+  const intelligenceQuery = useQuery({
+    queryKey: ['analytics-intelligence'],
+    queryFn: analyticsApi.getIntelligence,
   });
 
   const completeTaskMutation = useMutation({
@@ -57,8 +78,10 @@ export default function DashboardPage() {
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['wallet'] });
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics-overview'] });
       queryClient.invalidateQueries({ queryKey: ['analytics-weekly'] });
-      if (!res.alreadyCompleted) {
+      queryClient.invalidateQueries({ queryKey: ['analytics-categories'] });
+      if (!res.alreadyCompleted && res.coinsAwarded > 0) {
         pushToast(`Task completed! Earned +${res.coinsAwarded} HABITERRA Coins.`);
       }
     },
@@ -83,6 +106,22 @@ export default function DashboardPage() {
 
   const data = dashboardQuery.data;
   if (!data) return null;
+
+  const overview = overviewQuery.data;
+  const weekly = weeklyQuery.data?.weekly || [];
+  const heatmap = weeklyQuery.data?.heatmap || [];
+  const categories = (categoriesQuery.data || [])
+    .filter((c) => c.totalTasks > 0 || c.focusMinutes > 0)
+    .sort((a, b) => b.focusMinutes + b.totalTasks * 10 - (a.focusMinutes + a.totalTasks * 10));
+  const maxCategoryWeight = Math.max(
+    1,
+    ...categories.map((c) => c.focusMinutes + c.totalTasks * 10)
+  );
+  const intel = intelligenceQuery.data;
+  const bestTimeSlot = intel?.timeSlots
+    ? [...intel.timeSlots].sort((a, b) => b.focusMin + b.tasks * 10 - (a.focusMin + a.tasks * 10))[0]
+    : null;
+  const helpfulInsights = (intel?.insights || []).filter((i) => i.sufficientData).slice(0, 3);
 
   const firstName = user?.fullName.split(' ')[0] || 'Scholar';
 
@@ -158,7 +197,7 @@ export default function DashboardPage() {
             {getGreeting()}, {firstName}.
           </h2>
           <p className="mt-0.5 text-sm text-[#907B67]">
-            Ready to grow your world today?
+            Here’s your simple snapshot for today and how your habits are growing your town.
           </p>
         </div>
         <div className="flex flex-wrap gap-2.5">
@@ -178,76 +217,99 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Top 3 KPI Summary Cards */}
-      <div className="grid gap-5 md:grid-cols-3">
+      {/* Top 4 Clear Overview & Analytics KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {/* Today's Progress */}
-        <div className="habiterra-card p-6 flex items-center justify-between gap-4">
-          <div className="space-y-1.5">
+        <div className="habiterra-card p-5 flex items-center justify-between gap-3">
+          <div className="space-y-1">
             <p className="text-xs font-bold uppercase tracking-wider text-[#907B67]">
-              Today’s Progress
+              Today’s Tasks
             </p>
             <p className="text-2xl font-extrabold text-[#244B3C]">
-              {data.todayProgress.completed} / {data.todayProgress.total || 0} Tasks
+              {data.todayProgress.completed} / {data.todayProgress.total || 0}
             </p>
             <p className="text-xs text-[#594536]">
-              {data.todayProgress.remaining} remaining · Daily goal: {data.todayProgress.dailyGoalTarget} tasks
+              {data.todayProgress.remaining} left today
             </p>
           </div>
           <CircularProgressRing
             percentage={data.todayProgress.percentage}
-            size={84}
-            strokeWidth={8}
-            sublabel="Today"
+            size={74}
+            strokeWidth={7}
+            sublabel="Done"
           />
         </div>
 
-        {/* Coin Wallet Preview */}
-        <div className="habiterra-card p-6 flex flex-col justify-between">
+        {/* Coin Wallet */}
+        <div className="habiterra-card p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#907B67]">
                 Coin Wallet
               </p>
               <p className="mt-1 text-2xl font-extrabold text-[#244B3C]">
-                {data.wallet.balance.toLocaleString()} Coins
+                {data.wallet.balance.toLocaleString()}
               </p>
             </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F3DEDC] text-[#244B3C]">
-              <Coins className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#F3DEDC] text-[#244B3C]">
+              <Coins className="h-4 w-4" />
             </div>
           </div>
-          <div className="mt-4 flex items-center justify-between text-xs">
-            <span className="rounded-full bg-[#A8B9A0]/25 px-3 py-1 font-bold text-[#19392E]">
-              +{data.wallet.earnedToday} earned today
+          <div className="mt-3 flex items-center justify-between text-xs">
+            <span className="rounded-full bg-[#A8B9A0]/25 px-2.5 py-0.5 font-bold text-[#19392E]">
+              +{data.wallet.earnedToday} today
             </span>
             <Link href="/marketplace" className="inline-flex items-center gap-1 font-bold text-[#244B3C] hover:underline">
               <Store className="h-3.5 w-3.5" />
-              Marketplace
+              Shop
             </Link>
           </div>
         </div>
 
-        {/* Consistency Indicator */}
-        <div className="habiterra-card p-6 flex flex-col justify-between">
+        {/* Consistency Streak */}
+        <div className="habiterra-card p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-[#907B67]">
                 Consistency
               </p>
               <p className="mt-1 text-2xl font-extrabold text-[#244B3C]">
-                {data.consistency.score}% Score
+                {data.consistency.streakDays}d Streak
               </p>
             </div>
             <StatusPill health={data.consistency.islandHealth} />
           </div>
-          <div className="mt-4 flex items-center justify-between text-xs text-[#594536]">
-            <span className="inline-flex items-center gap-1.5 font-semibold">
-              <Flame className="h-4 w-4 text-[#244B3C]" />
-              {data.consistency.streakDays}d active · {data.consistency.weeklyFocusMinutes}m focus/wk
+          <div className="mt-3 flex items-center justify-between text-xs text-[#594536]">
+            <span className="inline-flex items-center gap-1 font-semibold">
+              <Flame className="h-3.5 w-3.5 text-[#244B3C]" />
+              {data.consistency.score}% score
             </span>
             <Link href="/consistency" className="font-bold text-[#244B3C] hover:underline">
               Details
             </Link>
+          </div>
+        </div>
+
+        {/* Total Focus & Completion Summary */}
+        <div className="habiterra-card p-5 flex flex-col justify-between">
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#907B67]">
+                Focus Logged
+              </p>
+              <p className="mt-1 text-2xl font-extrabold text-[#244B3C]">
+                {overview?.totalFocusHours ?? 0} hrs
+              </p>
+            </div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#F7F1E8] text-[#244B3C]">
+              <TrendingUp className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs text-[#594536]">
+            <span>{overview?.focusSessionCount ?? 0} focus sessions</span>
+            <span className="font-bold text-[#244B3C]">
+              {overview?.completionRate ?? 0}% tasks done
+            </span>
           </div>
         </div>
       </div>
@@ -278,7 +340,10 @@ export default function DashboardPage() {
             ) : (
               <div className="space-y-2.5">
                 {data.commitments.slice(0, 5).map((task) => {
-                  const done = task.status === 'completed';
+                  const isConsistency = task.taskType === 'consistency';
+                  const done = isConsistency
+                    ? Boolean(task.completedToday)
+                    : task.status === 'completed';
                   return (
                     <div
                       key={task._id}
@@ -310,15 +375,23 @@ export default function DashboardPage() {
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#907B67]">
                           <span className="rounded-full bg-[#FFFDF9] px-2 py-0.5 font-semibold text-[#244B3C]">
-                            {task.category}
+                            {isConsistency ? '+10 Daily' : '+2 Coins'}
                           </span>
-                          <span className="capitalize">{task.priority}</span>
+                          <span>{task.category}</span>
                           <span className="inline-flex items-center gap-0.5">
                             <Clock className="h-3 w-3" />
                             {task.estimatedMinutes}m
                           </span>
                         </div>
                       </div>
+                      {!done && (
+                        <Link
+                          href={`/focus?taskId=${task._id}`}
+                          className="shrink-0 rounded-xl bg-[#244B3C] px-2.5 py-1 text-[11px] font-bold text-[#FFFDF9]"
+                        >
+                          Focus
+                        </Link>
+                      )}
                     </div>
                   );
                 })}
@@ -328,7 +401,7 @@ export default function DashboardPage() {
 
           <div className="mt-5 pt-4 border-t border-[#D6BFA5]/40">
             <p className="text-xs font-bold uppercase tracking-wider text-[#907B67] mb-2">
-              Recent Wallet Activity
+              Recent Coin Activity
             </p>
             <div className="space-y-1.5">
               {data.wallet.recentTransactions.slice(0, 3).map((tx) => (
@@ -354,7 +427,7 @@ export default function DashboardPage() {
             <div>
               <h3 className="text-lg font-bold text-[#244B3C]">{data.world.name}</h3>
               <p className="text-xs text-[#907B67]">
-                {data.worldObjects.length} structures & trees · Happiness{' '}
+                {data.worldObjects.length} structures &amp; trees · Happiness{' '}
                 {data.world.cityMetrics?.happinessScore ?? 55}/100 · Level {data.world.expansionLevel}
               </p>
             </div>
@@ -376,38 +449,185 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Productivity Analytics Preview */}
-      <div className="habiterra-panel p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+      {/* Unified Simple Analytics & Study Progress */}
+      <div id="progress-analytics" className="habiterra-panel p-6 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-lg font-bold text-[#244B3C]">Weekly Activity & Focus Minutes</h3>
+            <h3 className="text-lg font-bold text-[#244B3C]">
+              Your Study Analytics — Simple View
+            </h3>
             <p className="text-xs text-[#907B67]">
-              Live 7-day record pulled directly from your completed focus sessions and tasks.
+              Clear overview of your weekly focus minutes, active days, and top subjects.
             </p>
           </div>
-          <Link href="/analytics" className="text-xs font-bold text-[#244B3C] hover:underline">
-            Open Full Analytics →
-          </Link>
+          {bestTimeSlot && (bestTimeSlot.focusMin > 0 || bestTimeSlot.tasks > 0) && (
+            <span className="rounded-full bg-[#A8B9A0]/25 px-3.5 py-1.5 text-xs font-bold text-[#19392E]">
+              Most Productive Window: {bestTimeSlot.label}
+            </span>
+          )}
         </div>
 
-        <div className="h-60 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={weeklyQuery.data?.weekly || []}>
-              <XAxis dataKey="label" stroke="#907B67" fontSize={12} tickLine={false} axisLine={false} />
-              <YAxis stroke="#907B67" fontSize={12} tickLine={false} axisLine={false} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: '#FFFDF9',
-                  borderColor: '#D6BFA5',
-                  borderRadius: '16px',
-                  fontSize: '12px',
-                }}
-              />
-              <Bar dataKey="focusMinutes" name="Focus Minutes" fill="#244B3C" radius={[8, 8, 0, 0]} />
-              <Bar dataKey="tasksCompleted" name="Tasks Done" fill="#A8B9A0" radius={[8, 8, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+        {/* Plain-English Summary Strip */}
+        {intel?.narrativeSummary && (
+          <div className="rounded-2xl bg-[#F7F1E8] border border-[#D6BFA5]/50 p-4 text-xs text-[#594536] flex items-start gap-3">
+            <BookOpen className="h-4 w-4 text-[#244B3C] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-bold text-[#244B3C]">Weekly Takeaway</p>
+              <p className="leading-relaxed">{intel.narrativeSummary}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Weekly Chart + 28-Day Consistency Heatmap */}
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-7 rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-5">
+            <div className="mb-3">
+              <h4 className="text-sm font-bold text-[#244B3C]">Last 7 Days: Focus &amp; Tasks</h4>
+              <p className="text-xs text-[#907B67]">
+                Dark green bars show study minutes; sage bars show tasks finished.
+              </p>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={weekly}>
+                  <XAxis dataKey="label" stroke="#907B67" fontSize={12} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#907B67" fontSize={12} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#FFFDF9',
+                      borderColor: '#D6BFA5',
+                      borderRadius: '16px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="focusMinutes" name="Focus Minutes" fill="#244B3C" radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="tasksCompleted" name="Tasks Done" fill="#A8B9A0" radius={[8, 8, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-5 space-y-3">
+            <div>
+              <h4 className="text-sm font-bold text-[#244B3C]">28-Day Active Rhythm</h4>
+              <p className="text-xs text-[#907B67]">
+                Darker green days mean more tasks or deeper focus completed.
+              </p>
+            </div>
+            <div className="grid grid-cols-7 gap-2">
+              {heatmap.map((cell) => {
+                const intensity =
+                  cell.count >= 3 || cell.focusMinutes >= 45
+                    ? 'bg-[#244B3C] text-[#FFFDF9]'
+                    : cell.count >= 1 || cell.focusMinutes >= 15
+                    ? 'bg-[#A8B9A0] text-[#19392E]'
+                    : 'bg-[#F7F1E8] text-[#907B67]';
+                return (
+                  <div
+                    key={cell.dateKey}
+                    title={`${cell.dateKey}: ${cell.count} activities, ${cell.focusMinutes}m focus`}
+                    className={`aspect-square rounded-xl flex items-center justify-center text-[10px] font-bold ${intensity}`}
+                  >
+                    {cell.dateKey.slice(-2)}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
+
+        {/* Simple Subject Breakdown */}
+        <div className="rounded-2xl border border-[#D6BFA5]/50 bg-[#FFFDF9] p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-[#244B3C]">Where Your Effort Goes</h4>
+              <p className="text-xs text-[#907B67]">
+                Breakdown across your subjects and categories.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMoreDetails((s) => !s)}
+              className="inline-flex items-center gap-1 rounded-full bg-[#F7F1E8] px-3 py-1.5 text-xs font-bold text-[#244B3C] hover:bg-[#D6BFA5]/40 cursor-pointer"
+            >
+              {showMoreDetails ? 'Hide Detailed Tips & Badges' : 'View Study Tips & Badges'}
+              {showMoreDetails ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+
+          {categories.length === 0 ? (
+            <p className="text-xs text-[#907B67]">
+              Complete tasks or focus sessions to see your subject breakdown here.
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {categories.map((cat) => {
+                const weight = cat.focusMinutes + cat.totalTasks * 10;
+                const pct = Math.max(10, Math.round((weight / maxCategoryWeight) * 100));
+                return (
+                  <div key={cat.category} className="rounded-2xl bg-[#F7F1E8]/80 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#244B3C]">
+                      <span>{cat.category}</span>
+                      <span>
+                        {cat.completedTasks}/{cat.totalTasks} tasks · {cat.focusMinutes}m
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-[#FFFDF9] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#244B3C]"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Collapsible Clear Insights & Achievements */}
+        {showMoreDetails && (
+          <div className="space-y-4 pt-1">
+            {helpfulInsights.length > 0 && (
+              <div className="grid gap-3 md:grid-cols-3">
+                {helpfulInsights.map((ins) => (
+                  <div
+                    key={ins.id}
+                    className="rounded-2xl border border-[#D6BFA5]/60 bg-[#F7F1E8]/70 p-4 space-y-1.5"
+                  >
+                    <p className="text-xs font-bold text-[#244B3C]">{ins.title}</p>
+                    <p className="text-xs text-[#594536]">{ins.detectedPattern}</p>
+                    <p className="text-[11px] font-semibold text-[#19392E]">
+                      Tip: {ins.recommendedAction}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(overview?.achievements?.length || 0) > 0 && (
+              <div className="space-y-2.5">
+                <p className="text-xs font-bold uppercase text-[#907B67]">
+                  Unlocked Badges ({overview?.achievements.length})
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {overview?.achievements.map((ach) => (
+                    <div
+                      key={ach._id}
+                      className="rounded-2xl bg-[#F3DEDC]/60 border border-[#EBC8C8] p-3.5 flex items-start gap-2.5"
+                    >
+                      <Award className="h-4 w-4 text-[#244B3C] shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold text-xs text-[#244B3C]">{ach.title}</p>
+                        <p className="text-[11px] text-[#594536] mt-0.5">{ach.description}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -6,7 +6,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
   Backpack,
-  BarChart3,
   Bell,
   Bot,
   CheckSquare,
@@ -37,7 +36,6 @@ const NAV_ITEMS = [
   { href: '/marketplace', label: 'Marketplace', icon: Store },
   { href: '/inventory', label: 'Inventory', icon: Backpack },
   { href: '/consistency', label: 'Consistency', icon: Flame },
-  { href: '/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/mentor', label: 'AI Mentor', icon: Bot },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
